@@ -25,15 +25,26 @@ enum CoverCache {
         return c
     }()
 
-    /// The key includes size and byte count: a replaced cover reuses the same file name.
+    /// Decodes on a cache miss, which takes several milliseconds for a large cover; views use `CoverArtwork`, which
+    /// does that in the background.
     static func image(for cover: CoverImage, points: CGFloat) -> NSImage? {
         let pixels = bucket(points)
-        let key = "\(cover.path)#\(cover.bytes)#\(cover.width)x\(cover.height)@\(pixels)" as NSString
+        let key = key(for: cover, pixels: pixels)
         if let image = cache.object(forKey: key) { return image }
         guard let source = CGImageSourceCreateWithURL(cover.url as CFURL, nil),
               let image = downsample(source, maxPixels: pixels) else { return nil }
         cache.setObject(image, forKey: key, cost: cost(of: image))
         return image
+    }
+
+    /// The decoded cover if it is in the cache; never touches the disk.
+    static func cached(_ cover: CoverImage, points: CGFloat) -> NSImage? {
+        cache.object(forKey: key(for: cover, pixels: bucket(points)))
+    }
+
+    /// The key includes size and byte count: a replaced cover reuses the same file name.
+    private static func key(for cover: CoverImage, pixels: Int) -> NSString {
+        "\(cover.path)#\(cover.bytes)#\(cover.width)x\(cover.height)@\(pixels)" as NSString
     }
 
     static func image(for url: URL, data: Data, points: CGFloat) -> NSImage? {
@@ -75,6 +86,39 @@ enum CoverCache {
     }
 }
 
+/// A local cover, decoded at the size it is shown at. A cover in the cache appears at once; any other is decoded in
+/// the background, so the sidebar and the cover grid never wait for image decoding on the main thread while scrolling.
+struct CoverArtwork<Content: View, Placeholder: View>: View {
+    let cover: CoverImage
+    let points: CGFloat
+    @ViewBuilder let content: (Image) -> Content
+    /// Shown while the cover is decoded (`true`) and when it cannot be read (`false`).
+    @ViewBuilder let placeholder: (_ loading: Bool) -> Placeholder
+    @ViewState private var loaded: (cover: CoverImage, image: NSImage?)?
+
+    var body: some View {
+        Group {
+            if let image {
+                content(Image(nsImage: image))
+            } else {
+                placeholder(loaded?.cover != cover)
+            }
+        }
+        .task(id: cover) {
+            guard image == nil else { return }
+            let cover = cover, points = points
+            let decoded = await Task.detached(priority: .userInitiated) { CoverCache.image(for: cover, points: points) }.value
+            loaded = (cover, decoded)
+        }
+    }
+
+    /// Only the image of the current cover; a view reused for another cover must not show the previous one.
+    private var image: NSImage? {
+        if let loaded, loaded.cover == cover, let image = loaded.image { return image }
+        return CoverCache.cached(cover, points: points)
+    }
+}
+
 /// Poster from the web, downloaded once per URL and decoded at the shown size (replaces AsyncImage,
 /// which reloads and decodes the full image every time a row is recreated).
 struct RemoteImage<Placeholder: View>: View {
@@ -82,11 +126,11 @@ struct RemoteImage<Placeholder: View>: View {
     let points: CGFloat
     var fill = false
     @ViewBuilder let placeholder: () -> Placeholder
-    @ViewState private var image: NSImage?
+    @ViewState private var loaded: (url: URL, image: NSImage)?
 
     var body: some View {
         Group {
-            if let image = image ?? CoverCache.cached(url, points: points) {
+            if let image {
                 if fill {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                 } else {
@@ -99,8 +143,18 @@ struct RemoteImage<Placeholder: View>: View {
         .task(id: url) {
             if CoverCache.cached(url, points: points) != nil { return }
             guard let data = await RemoteImageLoader.shared.data(for: url) else { return }
-            image = CoverCache.image(for: url, data: data, points: points)
+            let url = url, points = points
+            // Decoding a poster takes several milliseconds; the main thread only receives the small result.
+            let decoded = await Task.detached(priority: .userInitiated) {
+                CoverCache.image(for: url, data: data, points: points)
+            }.value
+            if let decoded { loaded = (url, decoded) }
         }
+    }
+
+    private var image: NSImage? {
+        if let loaded, loaded.url == url { return loaded.image }
+        return CoverCache.cached(url, points: points)
     }
 }
 
@@ -116,11 +170,13 @@ actor RemoteImageLoader {
     }()
 
     func data(for url: URL) async -> Data? {
+        // Poster URLs come from metadata services; a file: URL must never make the app read local files.
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
         if let task = running[url] { return await task.value }
         let session = session
         let task = Task<Data?, Never> {
             guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
+                  let http = response as? HTTPURLResponse, http.statusCode < 400 else { return nil }
             return data
         }
         running[url] = task

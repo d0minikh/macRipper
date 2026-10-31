@@ -5,11 +5,15 @@ import Combine
 @MainActor
 final class JobManager: ObservableObject {
     @Published private(set) var jobs: [Job] = [] {
-        didSet { sortJobs() }
+        didSet { if !patchingJob { sortJobs() } }
     }
     /// Kept sorted here instead of filtering and sorting on every view access (several times per redraw).
     private(set) var activeJobs: [Job] = []
     private(set) var finishedJobs: [Job] = []
+    private(set) var succeededCount = 0
+    private(set) var failedCount = 0
+    /// Set while `update` writes a job whose place in the sorted lists stays the same (progress, stage …).
+    private var patchingJob = false
 
     let configStore: ConfigStore
     let monitor: DiscMonitor
@@ -92,6 +96,8 @@ final class JobManager: ObservableObject {
         let sorted = jobs.sorted { $0.created > $1.created }
         activeJobs = sorted.filter { $0.status.isActive }
         finishedJobs = sorted.filter { !$0.status.isActive }
+        succeededCount = finishedJobs.count { $0.status == .success }
+        failedCount = finishedJobs.count { $0.status == .failed }
         updateActivity()
     }
 
@@ -278,7 +284,10 @@ final class JobManager: ObservableObject {
     }
 
     func removeCover(_ id: UUID) {
-        if let path = job(id)?.audioInfo?.cover?.path { try? FileManager.default.removeItem(atPath: path) }
+        // Only the app's own copy; the stored path comes from jobs.json and must never delete anything else.
+        if let path = job(id)?.audioInfo?.cover?.path, path.hasPrefix(CoverArt.coversFolder.path + "/") {
+            try? FileManager.default.removeItem(atPath: path)
+        }
         setCover(id, nil)
     }
 
@@ -302,7 +311,26 @@ final class JobManager: ObservableObject {
         // Every write to `jobs` redraws all views watching the manager, so unchanged jobs are not written back.
         var job = jobs[i]
         change(&job)
-        if job != jobs[i] { jobs[i] = job }
+        let old = jobs[i]
+        guard job != old else { return }
+        guard job.status == old.status, job.created == old.created else {
+            jobs[i] = job
+            // Status changes are rare and worth keeping right away; the debounced save never runs while progress
+            // keeps arriving, so a crash during a long rip would otherwise lose the job.
+            let snapshot = jobs
+            Self.saveQueue.async { Self.save(snapshot) }
+            return
+        }
+        // Progress arrives several times a second while a job runs. The job keeps its place in the sorted lists, so
+        // it is replaced there instead of sorting and filtering the whole history again.
+        patchingJob = true
+        jobs[i] = job
+        patchingJob = false
+        if let a = activeJobs.firstIndex(where: { $0.id == id }) {
+            activeJobs[a] = job
+        } else if let f = finishedJobs.firstIndex(where: { $0.id == id }) {
+            finishedJobs[f] = job
+        }
     }
 
     private func setStage(_ id: UUID, _ status: JobStatus, _ stage: String, progress: Double = 0) {
@@ -696,20 +724,22 @@ final class JobManager: ObservableObject {
                            runner: ProcessRunner, log: JobLogger, label: String = "Transcoding") async throws {
         setStage(id, .transcoding, "\(label) – waiting for a free slot")
         try await limiter.acquire(limit: config.maxConcurrentTranscodes)
+        // Encode into TRANSCODE_PATH first so the library never sees half-written files.
+        let workDir = AppConfig.expand(config.transcodePath).appendingPathComponent(id.uuidString)
+        let work = workDir.appendingPathComponent(dest.lastPathComponent)
         do {
             setStage(id, .transcoding, "\(label) (\(config.transcoder.label))")
-            // Encode into TRANSCODE_PATH first so the library never sees half-written files.
-            let work = AppConfig.expand(config.transcodePath).appendingPathComponent(id.uuidString)
-                .appendingPathComponent(dest.lastPathComponent)
             try await VideoTranscoder(config: config, discType: discType)
                 .transcode(source, to: work, durationSeconds: title.durationSeconds, runner: runner, log: log,
                            onProgress: progressHandler(id))
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.moveItem(at: work, to: dest)
-            try? FileManager.default.removeItem(at: work.deletingLastPathComponent())
+            try? FileManager.default.removeItem(at: workDir)
             await limiter.release()
         } catch {
             await limiter.release()
+            // A failed or abandoned encode leaves a half-written file of several gigabytes behind.
+            try? FileManager.default.removeItem(at: workDir)
             throw error
         }
     }

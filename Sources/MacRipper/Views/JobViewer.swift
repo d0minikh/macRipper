@@ -90,7 +90,7 @@ private struct ViewerHeader: View {
     private var artwork: some View {
         if job.discType == .audioCD {
             CoverImageView(cover: job.audioInfo?.cover, size: 112)
-        } else if job.discType.isVideo, let url = URL(string: job.posterURL), !job.posterURL.isEmpty {
+        } else if job.discType.isVideo, let url = Metadata.webURL(job.posterURL) {
             RemoteImage(url: url, points: 112) { JobThumbnail(job: job, size: 96) }
                 .frame(width: 78, height: 112)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -318,6 +318,9 @@ private struct DataSummary: View {
 struct ActivityLCD: View {
     let selectedJobID: UUID?
     @Binding var selection: SidebarItem?
+    /// Width of the window. In narrow windows the LCD gets narrower and drops its clocks, so the toolbar always fits
+    /// next to the sidebar; otherwise AppKit pushes the toolbar out of the window while the sidebar slides in.
+    var windowWidth: CGFloat = .infinity
     @EnvironmentObject var manager: JobManager
     @EnvironmentObject var monitor: DiscMonitor
 
@@ -342,11 +345,15 @@ struct ActivityLCD: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                .frame(width: 170, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Divider().frame(height: 24)
-                field(value: job.map { Self.clock(Int(context.date.timeIntervalSince($0.created))) } ?? "--:--:--",
-                      caption: "ELAPSED")
-                field(value: job?.remainingSeconds.map { Self.clock($0) } ?? "--:--:--", caption: "REMAINING")
+                if width >= 470 {
+                    field(value: job.map { Self.clock(Int(context.date.timeIntervalSince($0.created))) } ?? "--:--:--",
+                          caption: "ELAPSED")
+                }
+                if width >= Self.width {
+                    field(value: job?.remainingSeconds.map { Self.clock($0) } ?? "--:--:--", caption: "REMAINING")
+                }
                 field(value: job.map { "\(Int(($0.progress * 100).rounded()))%" } ?? "––", caption: "PROGRESS", width: 58)
                 if manager.activeJobs.count > 1 {
                     Text("+\(manager.activeJobs.count - 1)")
@@ -359,12 +366,12 @@ struct ActivityLCD: View {
             }
             .padding(.horizontal, 14)
             // A fixed size keeps the toolbar from re-laying out every second while the clock ticks.
-            .frame(width: Self.width, height: 36, alignment: .leading)
+            .frame(width: width, height: 36, alignment: .leading)
             .overlay(alignment: .bottomLeading) {
                 if let job {
                     Capsule()
                         .fill(job.status.tint)
-                        .frame(width: (Self.width - 28) * min(max(job.progress, 0), 1), height: 2)
+                        .frame(width: (width - 28) * min(max(job.progress, 0), 1), height: 2)
                         .padding(.leading, 14)
                         .padding(.bottom, 2)
                 }
@@ -400,6 +407,12 @@ struct ActivityLCD: View {
     }
 
     static let width: CGFloat = 560
+
+    /// The LCD is centred over the page, so the page's buttons must fit into the space to its right: a typical sidebar
+    /// (280) plus twice the widest button row with some room to spare (2 × 267).
+    private static let reserved: CGFloat = 610
+
+    private var width: CGFloat { min(Self.width, max(240, (windowWidth - Self.reserved).rounded())) }
 
     static func clock(_ seconds: Int) -> String {
         let s = max(0, seconds)

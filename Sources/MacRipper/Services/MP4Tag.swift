@@ -32,12 +32,16 @@ enum MP4Tag {
             var header = 8
             if size == 1 {
                 guard pos + 16 <= range.upperBound else { break }
-                size = Int(be32(d, pos + 8)) << 32 | be32(d, pos + 12)
+                // A damaged 64 bit size must not overflow (a trap) or turn negative.
+                let high = be32(d, pos + 8)
+                guard high < 1 << 30 else { break }
+                size = high << 32 | be32(d, pos + 12)
                 header = 16
             } else if size == 0 {
                 size = range.upperBound - pos
             }
-            guard size >= header, pos + size <= range.upperBound else { break }
+            // Compared without `pos + size`, which a huge size from a damaged file would overflow.
+            guard size >= header, size <= range.upperBound - pos else { break }
             let type = String(data: Data(d[(pos + 4)..<(pos + 8)]), encoding: .isoLatin1) ?? ""
             result.append(Atom(type: type, start: pos, headerSize: header, end: pos + size))
             pos += size
@@ -56,26 +60,50 @@ enum MP4Tag {
         return ilstRange(d).map { items(d, in: $0) } ?? []
     }
 
+    /// Even with large embedded covers a moov atom has a few megabytes; a bigger one comes from a damaged file.
+    static let maxMoovSize: UInt64 = 256 * 1024 * 1024
+
     private static func readMoov(_ url: URL) throws -> Data? {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
+        guard let moov = try topLevelAtoms(handle).atoms.first(where: { $0.type == "moov" }) else { return nil }
+        return try read(moov, from: handle, file: url)
+    }
+
+    /// The atoms at the top of a file, read from their headers alone, and the file's length.
+    static func topLevelAtoms(_ handle: FileHandle) throws -> (atoms: [Atom], length: UInt64) {
         let length = try handle.seekToEnd()
+        var result: [Atom] = []
         var pos: UInt64 = 0
         while pos + 8 <= length {
             try handle.seek(toOffset: pos)
             guard let header = try handle.read(upToCount: 16), header.count >= 8 else { break }
             let h = [UInt8](header)
             var size = UInt64(be32(h, 0))
-            if size == 1, h.count == 16 { size = UInt64(be32(h, 8)) << 32 | UInt64(be32(h, 12)) }
-            if size == 0 { size = length - pos }
-            guard size >= 8 else { break }
-            if String(data: Data(h[4..<8]), encoding: .isoLatin1) == "moov" {
-                try handle.seek(toOffset: pos)
-                return try handle.read(upToCount: Int(size))
+            var headerSize = 8
+            if size == 1 {
+                guard h.count == 16 else { break }
+                size = UInt64(be32(h, 8)) << 32 | UInt64(be32(h, 12))
+                headerSize = 16
             }
+            if size == 0 { size = length - pos }
+            // Sizes beyond the end of the file would overflow `pos` below (a trap) or read past the file.
+            guard size >= UInt64(headerSize), size <= length - pos, pos + size <= UInt64(Int.max) else { break }
+            let type = String(data: Data(h[4..<8]), encoding: .isoLatin1) ?? ""
+            result.append(Atom(type: type, start: Int(pos), headerSize: headerSize, end: Int(pos + size)))
             pos += size
         }
-        return nil
+        return (result, length)
+    }
+
+    private static func read(_ atom: Atom, from handle: FileHandle, file url: URL) throws -> Data {
+        guard UInt64(atom.end - atom.start) <= maxMoovSize else {
+            throw RipError.failed("\(url.lastPathComponent) is not a valid M4A file")
+        }
+        try handle.seek(toOffset: UInt64(atom.start))
+        let data = try handle.read(upToCount: atom.end - atom.start) ?? Data()
+        guard data.count == atom.end - atom.start else { throw RipError.failed("\(url.lastPathComponent) is not a valid M4A file") }
+        return data
     }
 
     /// Range of the ilst body inside a moov atom (which starts at offset 0 of `d`).
@@ -83,6 +111,8 @@ enum MP4Tag {
         guard let moov = atoms(d, in: 0..<d.count).first(where: { $0.type == "moov" }),
               let udta = atoms(d, in: moov.bodyStart..<moov.end).first(where: { $0.type == "udta" }),
               let meta = atoms(d, in: udta.bodyStart..<udta.end).first(where: { $0.type == "meta" }),
+              // meta starts with 4 bytes of version and flags; a shorter one would make an invalid range (a trap).
+              meta.bodyStart + 4 <= meta.end,
               let ilst = atoms(d, in: (meta.bodyStart + 4)..<meta.end).first(where: { $0.type == "ilst" })
         else { return nil }
         return ilst.bodyStart..<ilst.end
@@ -213,19 +243,22 @@ enum MP4Tag {
     /// Rewrites the ilst atom of an M4A file. When the moov atom changes size and sits before the audio, the chunk
     /// offsets (stco/co64) are moved by the same amount, so the audio stays where the file says it is.
     static func write(_ tags: AudioTags, to url: URL, preservingOtherTags: Bool, keepExistingCover: Bool) throws {
-        let file = try Data(contentsOf: url)
-        let d = [UInt8](file)
-        let top = atoms(d, in: 0..<d.count)
-        guard let moov = top.first(where: { $0.type == "moov" }) else {
+        // Only the moov atom is read and rebuilt; the audio before and after it is copied from the file in chunks
+        // when the file is written, so it never has to fit into memory.
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let (top, length) = try topLevelAtoms(handle)
+        guard let fileMoov = top.first(where: { $0.type == "moov" }) else {
             throw RipError.failed("\(url.lastPathComponent) is not a valid M4A file")
         }
         if top.contains(where: { $0.type == "moof" }) {
             throw RipError.failed("\(url.lastPathComponent) is a fragmented MP4 file, which MacRipper cannot tag")
         }
+        let d = [UInt8](try read(fileMoov, from: handle, file: url))
+        // From here on, offsets are relative to the start of moov.
+        let moov = Atom(type: "moov", start: 0, headerSize: fileMoov.headerSize, end: d.count)
 
-        let existing = ilstRange(Array(d[moov.start..<moov.end])).map { range in
-            items(Array(d[moov.start..<moov.end]), in: range)
-        } ?? []
+        let existing = ilstRange(d).map { items(d, in: $0) } ?? []
         var ilstBody = Data()
         for item in existing {
             let keep = item.key == "covr"
@@ -247,7 +280,8 @@ enum MP4Tag {
             return atom(container.type, body)
         }
         let udta = atoms(d, in: moov.bodyStart..<moov.end).first { $0.type == "udta" }
-        let meta = udta.flatMap { u in atoms(d, in: u.bodyStart..<u.end).first { $0.type == "meta" } }
+        // A meta atom too short for its version and flags is damaged; it is replaced by a new one.
+        let meta = udta.flatMap { u in atoms(d, in: u.bodyStart..<u.end).first { $0.type == "meta" && $0.bodyStart + 4 <= $0.end } }
         let newMeta: Data
         if let meta {
             newMeta = rebuilt(meta, prefix: 4, replacing: "ilst", with: ilst)
@@ -259,14 +293,12 @@ enum MP4Tag {
         let newUdta = udta.map { rebuilt($0, replacing: "meta", with: newMeta) } ?? atom("udta", newMeta)
         var newMoov = [UInt8](rebuilt(moov, replacing: "udta", with: newUdta))
 
-        let delta = newMoov.count - (moov.end - moov.start)
-        if delta != 0, top.contains(where: { $0.type == "mdat" && $0.start > moov.start }) {
-            shiftChunkOffsets(&newMoov, by: delta, after: moov.start)
+        let delta = newMoov.count - d.count
+        if delta != 0, top.contains(where: { $0.type == "mdat" && $0.start > fileMoov.start }) {
+            shiftChunkOffsets(&newMoov, by: delta, after: fileMoov.start)
         }
-        var output = Data(d[0..<moov.start])
-        output.append(contentsOf: newMoov)
-        output.append(contentsOf: d[moov.end...])
-        try FileWriting.replace(url, with: output)
+        try FileWriting.replace(url, with: [.original(0..<UInt64(fileMoov.start)), .data(Data(newMoov)),
+                                            .original(UInt64(fileMoov.end)..<length)])
     }
 
     /// Adds `delta` to every chunk offset that points behind `after` (the old position of moov).

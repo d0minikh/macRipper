@@ -455,6 +455,29 @@ import Testing
         }
     }
 
+    /// Atom sizes chosen to overflow offset arithmetic or to form invalid ranges, which used to end the app.
+    @Test func hostileAtomSizesDoNotCrash() throws {
+        let folder = try Self.tempFolder()
+        func be32(_ v: Int) -> [UInt8] { [UInt8(v >> 24 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
+        func atom(_ type: String, _ body: [UInt8]) -> [UInt8] { be32(body.count + 8) + Array(type.utf8) + body }
+        let huge: [UInt8] = [0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0]
+        let files: [[UInt8]] = [
+            // A 64 bit size near Int.max inside moov.
+            atom("moov", [0, 0, 0, 1] + Array("udta".utf8) + huge + [0, 0, 0, 0]),
+            // A top level atom claiming more bytes than any file has, before moov.
+            [0, 0, 0, 1] + Array("free".utf8) + [UInt8](repeating: 0xFF, count: 8) + atom("moov", []),
+            // A meta atom too short for its version and flags.
+            atom("moov", atom("udta", be32(10) + Array("meta".utf8) + [0, 0])),
+        ]
+        for (n, bytes) in files.enumerated() {
+            let url = folder.appendingPathComponent("hostile\(n).m4a")
+            try Data(bytes).write(to: url)
+            _ = try? MP4Tag.readItems(url)
+            _ = try? MP4Tag.write(Self.sampleTags, to: url, preservingOtherTags: true, keepExistingCover: true)
+            _ = MP4Tag.ilstRange(bytes)
+        }
+    }
+
     // MARK: Editor
 
     @MainActor
@@ -488,6 +511,9 @@ import Testing
         let ids = editor.tracks(in: entry.album).map(\.id)
         editor.edit(ids) { $0.genre = "Electronic" }
         #expect(editor.modifiedCount == 2)
+        // Summaries are cached; an edit must show up in them right away.
+        #expect(editor.summary(entry.album).genre == "Electronic")
+        #expect(editor.sortedAlbums.first { $0.album.id == entry.album.id }?.summary.modifiedCount == 2)
         editor.revert([ids[1]])
         #expect(editor.modifiedCount == 1)
         await editor.save(ids)

@@ -197,12 +197,22 @@ struct LogView: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
     @ViewState private var text = ""
+    @ViewState private var loadedSize: UInt64?
+    @ViewState private var truncated = false
+    @ViewState private var reloading = false
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+
+    /// The newest part of the log that is shown. Laying out megabytes of text every two seconds made the window stutter
+    /// during long rips; the whole log is a click on Show in Finder away.
+    static let maxShownBytes = 256 * 1024
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(url.lastPathComponent).font(.headline)
+                if truncated {
+                    Text("Showing the end of the log").font(.callout).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -221,19 +231,66 @@ struct LogView: View {
             }
         }
         .frame(width: 820, height: 560)
-        .onAppear(perform: reload)
-        .onReceive(timer) { _ in reload() }
+        .task { await reload() }
+        .onReceive(timer) { _ in Task { await reload() } }
     }
 
-    @ViewState private var loadedSize: Int?
-
-    /// Reads the file only when it grew or changed, instead of the whole log every two seconds.
-    func reload() {
-        // FileManager, not URL resource values: those are cached per URL and would never see the file grow.
-        let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int
-        guard size != loadedSize || text.isEmpty else { return }
-        loadedSize = size
-        let new = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    /// Reads only what was appended since the last look, in the background, instead of the whole log every two seconds.
+    func reload() async {
+        guard !reloading else { return }
+        reloading = true
+        defer { reloading = false }
+        let url = url, offset = loadedSize, limit = Self.maxShownBytes
+        let read = Task.detached(priority: .utility) { LogTail.read(url, from: offset, limit: limit) }
+        guard let chunk = await read.value else { return }
+        var new = chunk.replacesText ? chunk.text : text + chunk.text
+        if new.utf8.count > 2 * Self.maxShownBytes {
+            new = LogTail.tail(of: new, limit: Self.maxShownBytes)
+            truncated = true
+        }
+        truncated = truncated || chunk.truncated
+        loadedSize = chunk.size
         if new != text { text = new }
+    }
+}
+
+/// Incremental reading of a growing log file.
+enum LogTail {
+    struct Chunk {
+        let text: String
+        let size: UInt64
+        /// The text replaces what was shown (first read, or the file was replaced) instead of being appended.
+        let replacesText: Bool
+        let truncated: Bool
+    }
+
+    /// The part of the file after `offset`, or its last `limit` bytes; nil when the file has not changed.
+    static func read(_ url: URL, from offset: UInt64?, limit: Int) -> Chunk? {
+        // FileManager, not URL resource values: those are cached per URL and would never see the file grow.
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64 else {
+            return offset == nil ? Chunk(text: "", size: 0, replacesText: true, truncated: false) : nil
+        }
+        if let offset, offset == size { return nil }
+        let fresh = offset.map { $0 > size || size - $0 > UInt64(limit) } ?? true
+        let start = fresh ? (size > UInt64(limit) ? size - UInt64(limit) : 0) : offset ?? 0
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: start)) != nil, let data = try? handle.read(upToCount: Int(size - start))
+        else { return nil }
+        var text = String(decoding: data, as: UTF8.self)
+        let truncated = fresh && start > 0
+        // Starting in the middle of the file usually means starting in the middle of a line.
+        if truncated, let newline = text.firstIndex(of: "\n") { text = String(text[text.index(after: newline)...]) }
+        return Chunk(text: text, size: start + UInt64(data.count), replacesText: fresh, truncated: truncated)
+    }
+
+    /// The last `limit` bytes of `text`, starting at a line.
+    static func tail(of text: String, limit: Int) -> String {
+        let utf8 = text.utf8
+        guard utf8.count > limit else { return text }
+        let start = utf8.index(utf8.endIndex, offsetBy: -limit)
+        let rest = String(decoding: utf8[start...], as: UTF8.self)
+        guard let newline = rest.firstIndex(of: "\n") else { return rest }
+        return String(rest[rest.index(after: newline)...])
     }
 }

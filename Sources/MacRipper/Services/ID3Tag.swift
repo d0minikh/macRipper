@@ -239,17 +239,19 @@ enum ID3Tag {
             if frame.id == "APIC", !replacingCover { kept.append(frame); continue }
             if preservingOtherTags, !isManaged(frame, replacingCover: replacingCover) { kept.append(frame) }
         }
-        var data = try Data(contentsOf: url)
-        var audio = data.subdata(in: min(existing.length, data.count)..<data.count)
-        var hasV1 = false
-        if audio.count >= 128, audio.suffix(128).prefix(3) == Data("TAG".utf8) {
-            hasV1 = true
-            audio.removeLast(128)
+        // Only the tags are read and rebuilt; the audio is copied from the file in chunks.
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let size = try handle.seekToEnd()
+        let audioStart = min(UInt64(existing.length), size)
+        var audioEnd = size
+        if audioEnd - audioStart >= 128 {
+            try handle.seek(toOffset: size - 128)
+            if try handle.read(upToCount: 3) == Data("TAG".utf8) { audioEnd = size - 128 }
         }
-        data = tag(kept + frames(for: tags))
-        data.append(audio)
-        if hasV1 { data.append(id3v1(tags)) }
-        try FileWriting.replace(url, with: data)
+        var parts: [FileWriting.Part] = [.data(tag(kept + frames(for: tags))), .original(audioStart..<audioEnd)]
+        if audioEnd < size { parts.append(.data(id3v1(tags))) }
+        try FileWriting.replace(url, with: parts)
     }
 
     static func tag(_ frames: [Frame], padding: Int = 2048) -> Data {
@@ -385,13 +387,57 @@ enum ID3Genres {
 
 /// Replaces a file's contents through a temporary file, keeping its Finder tags, dates and permissions.
 enum FileWriting {
+    /// A piece of the new file: new bytes, or a byte range of the file being replaced.
+    enum Part {
+        case data(Data)
+        case original(Range<UInt64>)
+    }
+
     static func replace(_ url: URL, with data: Data) throws {
+        try replace(url, with: [.data(data)])
+    }
+
+    /// Ranges of the original are copied in chunks, so the audio of a large file never has to fit into memory; only
+    /// the rewritten tags do.
+    static func replace(_ url: URL, with parts: [Part]) throws {
+        let fm = FileManager.default
         let temp = url.deletingLastPathComponent().appendingPathComponent(".macripper-\(UUID().uuidString).\(url.pathExtension)")
         do {
-            try data.write(to: temp)
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: temp)
+            guard fm.createFile(atPath: temp.path, contents: nil) else {
+                throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: temp.path])
+            }
+            let output = try FileHandle(forWritingTo: temp)
+            var original: FileHandle?
+            do {
+                for part in parts {
+                    switch part {
+                    case .data(let data):
+                        try output.write(contentsOf: data)
+                    case .original(let range):
+                        let input = try original ?? FileHandle(forReadingFrom: url)
+                        original = input
+                        try input.seek(toOffset: range.lowerBound)
+                        var remaining = range.upperBound - range.lowerBound
+                        while remaining > 0 {
+                            let chunk = try input.read(upToCount: Int(min(remaining, 4 << 20))) ?? Data()
+                            guard !chunk.isEmpty else {
+                                throw RipError.failed("\(url.lastPathComponent) changed while it was written")
+                            }
+                            try output.write(contentsOf: chunk)
+                            remaining -= UInt64(chunk.count)
+                        }
+                    }
+                }
+                try? original?.close()
+                try output.close()
+            } catch {
+                try? original?.close()
+                try? output.close()
+                throw error
+            }
+            _ = try fm.replaceItemAt(url, withItemAt: temp)
         } catch {
-            try? FileManager.default.removeItem(at: temp)
+            try? fm.removeItem(at: temp)
             throw error
         }
     }

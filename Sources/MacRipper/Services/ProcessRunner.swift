@@ -30,11 +30,12 @@ final class ProcessRunner: @unchecked Sendable {
         }
     }
 
+    /// `redacting` lists arguments (API keys, notification URLs with tokens …) that are masked in the logged command.
     @discardableResult
     func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:], log: JobLogger? = nil,
-             onLine: ((String) -> Void)? = nil) async throws -> String {
+             redacting secrets: Set<String> = [], onLine: ((String) -> Void)? = nil) async throws -> String {
         if cancelled { throw CancellationError() }
-        log?.write("$ \(executable) \(arguments.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " "))")
+        log?.write("$ \(executable) \(Self.loggedArguments(arguments, redacting: secrets))")
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: executable)
@@ -56,27 +57,36 @@ final class ProcessRunner: @unchecked Sendable {
         if alreadyCancelled { throw CancellationError() }
 
         let collector = OutputCollector(onLine: onLine, log: log)
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil } else { collector.feed(data) }
-        }
 
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                p.terminationHandler = { _ in cont.resume() }
+                // Done when the process has exited and its output is read to the end. A single reader keeps the
+                // chunks in order; a readability handler plus a final read could hand them over interleaved.
+                let finished = DispatchGroup()
+                finished.enter()
+                p.terminationHandler = { _ in finished.leave() }
                 do {
                     try p.run()
-                    // cancel() skips a process that was not running yet.
-                    if cancelled { p.interrupt() }
                 } catch {
                     p.terminationHandler = nil
                     cont.resume(throwing: error)
+                    return
                 }
+                // cancel() skips a process that was not running yet.
+                if cancelled { p.interrupt() }
+                finished.enter()
+                // A GCD thread, not a task: the blocking read lasts as long as the tool runs (hours for an encode)
+                // and must not hold one of the few threads of Swift's cooperative pool.
+                let output = pipe.fileHandleForReading
+                DispatchQueue.global(qos: .utility).async {
+                    while let data = try? output.read(upToCount: 64 * 1024), !data.isEmpty { collector.feed(data) }
+                    finished.leave()
+                }
+                finished.notify(queue: .global(qos: .utility)) { cont.resume() }
             }
         } onCancel: { self.cancel() }
 
-        pipe.fileHandleForReading.readabilityHandler = nil
-        if let rest = try? pipe.fileHandleForReading.readToEnd() { collector.feed(rest) }
+        try? pipe.fileHandleForReading.close()
         collector.flush()
 
         if cancelled || Task.isCancelled { throw CancellationError() }
@@ -85,6 +95,15 @@ final class ProcessRunner: @unchecked Sendable {
                                tail: collector.lastLines.suffix(3).joined(separator: " | "))
         }
         return collector.output
+    }
+
+    /// The command line as written to the log: secrets masked, arguments with spaces quoted.
+    static func loggedArguments(_ arguments: [String], redacting secrets: Set<String>) -> String {
+        arguments.map { argument in
+            if secrets.contains(argument) { return "••••••" }
+            return argument.contains(" ") ? "\"\(argument)\"" : argument
+        }
+        .joined(separator: " ")
     }
 }
 
@@ -159,7 +178,8 @@ final class JobLogger: @unchecked Sendable {
     init(url: URL) {
         self.url = url
         if !FileManager.default.fileExists(atPath: url.path) {
-            FileManager.default.createFile(atPath: url.path, contents: nil)
+            // Logs name the user's files and folders, so only the user can read them.
+            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
         }
         handle = try? FileHandle(forWritingTo: url)
         _ = try? handle?.seekToEnd()
@@ -170,6 +190,8 @@ final class JobLogger: @unchecked Sendable {
     func write(_ message: String) {
         lock.lock(); defer { lock.unlock() }
         let line = "[\(Self.formatter.string(from: Date()))] \(message)\n"
-        handle?.write(Data(line.utf8))
+        // The throwing API: the old `write(_:)` raises an Objective-C exception on a full disk, which ended the app
+        // in the middle of a rip. A log line that cannot be written is not worth a crash.
+        try? handle?.write(contentsOf: Data(line.utf8))
     }
 }

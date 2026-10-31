@@ -12,27 +12,36 @@ enum AppPaths {
 
     static let folderName = isolated ? "MacRipper-Debug" : "MacRipper"
 
-    static let support: URL = {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(folderName, isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        return url
-    }()
+    static let support: URL = privateFolder(
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(folderName, isDirectory: true))
 
-    static let logs: URL = {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/\(folderName)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    static let logs: URL = privateFolder(
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/\(folderName)", isDirectory: true))
+
+    /// Creates a folder only the current user can open. Folders made by older versions with the default permissions
+    /// are tightened as well; `createDirectory` leaves an existing folder as it is.
+    private static func privateFolder(_ url: URL) -> URL {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         return url
-    }()
+    }
 
     static var configFile: URL { support.appendingPathComponent("config.json") }
 
-    /// Writes app data readable by the current user only.
+    /// Writes app data readable by the current user only. The file never exists with wider permissions: it is written
+    /// to a private temporary file first, which then replaces the old one.
     static func writePrivate(_ data: Data, to url: URL) throws {
-        try data.write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+        guard FileManager.default.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600])
+        else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
+        // rename(2) replaces atomically and keeps the new file's permissions (replaceItemAt would keep the old ones).
+        guard rename(temp.path, url.path) == 0 else {
+            let code = POSIXErrorCode(rawValue: errno) ?? .EIO
+            try? FileManager.default.removeItem(at: temp)
+            throw POSIXError(code)
+        }
     }
     static var jobsFile: URL { support.appendingPathComponent("jobs.json") }
 }
@@ -132,10 +141,12 @@ struct AppConfig: Codable, Equatable {
     var preventFakeTitles = true               // PREVENT_99
     var skipTranscode = false                  // SKIP_TRANSCODE
     var transcoder: Transcoder = .handbrake    // USE_FFMPEG
-    var handbrakePresetDVD = "HQ 720p30 Surround"   // HB_PRESET_DVD
-    var handbrakePresetBD = "HQ 1080p30 Surround"   // HB_PRESET_BD
+    var handbrakePresetDVD = HandBrakePresets.defaultDVD   // HB_PRESET_DVD; a preset name or a custom preset
+    var handbrakePresetBD = HandBrakePresets.defaultBD     // HB_PRESET_BD
     var handbrakeExtraArgs = ""                // HB_ARGS_DVD / HB_ARGS_BD
-    var ffmpegArgs = "-map 0 -c:v libx265 -crf 22 -preset medium -c:a copy -c:s copy"
+    var ffmpegPresetDVD = FFmpegPresets.defaultDVD         // a built-in FFmpeg preset name or a custom preset
+    var ffmpegPresetBD = FFmpegPresets.defaultBD
+    var customPresets: [CustomPreset] = []
     var destinationExtension = "mkv"           // DEST_EXT
     var deleteRawFiles = true                  // DELRAWFILES
     var extrasSubfolder = "Extras"             // EXTRAS_SUB
@@ -201,7 +212,7 @@ struct AppConfig: Codable, Equatable {
         guard !webServerToken.isEmpty else { return nil }
         var c = URLComponents()
         c.scheme = "http"
-        c.host = webServerAllowRemote ? ProcessInfo.processInfo.hostName : "localhost"
+        c.host = webServerAllowRemote ? LocalHost.bonjourName : "localhost"
         c.port = webServerPort
         c.path = "/"
         c.queryItems = [URLQueryItem(name: "token", value: webServerToken)]
@@ -218,6 +229,19 @@ struct AppConfig: Codable, Equatable {
         let defaults = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppConfig())) as? [String: Any] ?? [:]
         let stored = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
         let merged = defaults.merging(stored) { _, new in new }
-        return try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: merged))
+        var config = try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: merged))
+        config.migrateFFmpegArguments(stored)
+        return config
+    }
+
+    /// Up to 1.0.0 Beta 3 FFmpeg had a single argument field. Changed arguments become a custom preset.
+    private mutating func migrateFFmpegArguments(_ stored: [String: Any]) {
+        let oldDefault = "-map 0 -c:v libx265 -crf 22 -preset medium -c:a copy -c:s copy"
+        guard stored["ffmpegPresetDVD"] == nil, let args = stored["ffmpegArgs"] as? String,
+              !args.trimmingCharacters(in: .whitespaces).isEmpty, args != oldDefault else { return }
+        let preset = CustomPreset(name: "My FFmpeg Settings", transcoder: .ffmpeg, arguments: args)
+        customPresets.append(preset)
+        ffmpegPresetDVD = preset.reference
+        ffmpegPresetBD = preset.reference
     }
 }

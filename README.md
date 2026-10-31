@@ -78,8 +78,10 @@ Mac – as a real Mac app instead of a Docker container:
 ### 🎬 DVD & Blu-ray
 - Rips with **MakeMKV** – individual titles as MKV or a full decrypted backup.
 - Main feature only, minimum/maximum title length and protection against discs with 99 fake titles.
-- Transcodes with **HandBrakeCLI** (separate presets for DVD and Blu-ray) or **FFmpeg**, with a limit for
-  concurrent transcodes, or keeps the MKV untouched.
+- Transcodes with **HandBrakeCLI** or **FFmpeg**, with separate presets for DVD and Blu-ray picked from a menu
+  (HandBrake's built-in presets under their HandBrake names, FFmpeg presets named after the encoder and its
+  `-preset`), your own **custom presets** or presets imported from HandBrake, a limit for concurrent transcodes –
+  or keeps the MKV untouched.
 - Files everything into `movies/`, `tv/` or `unidentified/`, with extras in their own subfolder.
 
 ### 🎵 Audio CDs
@@ -114,7 +116,7 @@ Mac – as a real Mac app instead of a Docker container:
 - Logic-style LCD in the toolbar with elapsed time, **estimated time remaining** and progress.
 - Liquid Glass panels floating over the page, dark pro look by default (light and system appearance available).
 - Menu bar extra, optional Dock icon, full keyboard control via the *Disc* menu.
-- Optional **web interface** and JSON API to watch jobs from your phone.
+- Optional **web interface** and JSON API to watch jobs from your phone (experimental).
 
 <details>
 <summary><b>Feature comparison with ARM</b></summary>
@@ -272,12 +274,12 @@ Everything lives in **Settings (⌘,)**:
 
 | Tab | What you set there |
 | --- | --- |
-| **General** | Appearance, Dock / menu bar icon, auto rip, countdown, auto eject, output folders |
-| **Video** | Rip method, main feature only, title length limits, transcoder and presets, extras folder |
+| **General** | Appearance and where the icon shows (Dock, menu bar or both), auto rip, countdown, auto eject, output folders |
+| **Video** | Rip method, main feature only, title length limits, transcoder, DVD and Blu-ray presets, custom presets, extras folder |
 | **Audio & Data** | Audio format, MusicBrainz lookup, cover art, file name patterns, ISO mode |
 | **Metadata** | OMDb / TMDb provider and API keys |
 | **Notifications** | Events, message templates, notification services |
-| **Advanced** | Web interface, tool paths, post-job script |
+| **Advanced** | Tool paths, post-job script, web interface (experimental) |
 
 **Where things are stored**
 
@@ -403,6 +405,9 @@ arguments title, output path, disc type and status.
 
 ## Web interface and API
 
+> [!NOTE]
+> The web interface is experimental.
+
 Enable it in *Settings → Advanced*. MacRipper then serves a small page with running jobs and the history, plus a
 JSON API:
 
@@ -413,9 +418,11 @@ JSON API:
 | `POST /api/jobs/<id>/start` | Skip the countdown |
 | `POST /api/jobs/<id>/abandon` | Abandon a running job |
 
-Every request needs the access token (`?token=…` or the `X-MacRipper-Token` header); the app generates one and
-offers a link that contains it. By default the server only listens on `localhost` – turn on *Allow access from other
-devices* to reach it from your phone.
+Every request needs the access token; the app generates one and offers a link that contains it. `GET` requests take it
+as `?token=…` or in the `X-MacRipper-Token` header, `POST` requests only in the header, so a page on another site
+cannot start or abandon jobs through a link. By default the server only listens on `localhost` – turn on *Allow access
+from other devices* to reach it from your phone. The interface uses plain HTTP, so only allow that in a network you
+trust.
 
 ## FAQ & troubleshooting
 

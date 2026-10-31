@@ -39,7 +39,12 @@ final class AppModel: ObservableObject {
                 }
                 self.applyDockIcon(cfg.showDockIcon)
                 // App-wide, so the inspector, Settings, sheets and menus all follow – not just one SwiftUI hierarchy.
-                NSApplication.shared.appearance = cfg.appearance.nsAppearance
+                // This sink runs for every keystroke in Settings; assigning the appearance again would redraw every
+                // window each time.
+                let appearance = cfg.appearance.nsAppearance
+                if NSApplication.shared.appearance?.name != appearance?.name {
+                    NSApplication.shared.appearance = appearance
+                }
                 // The saved token arrives with the Keychain; only create a new one if there is none.
                 guard secretsLoaded else { return }
                 if cfg.webServerEnabled, cfg.webServerToken.isEmpty {
@@ -120,8 +125,10 @@ struct MacRipperApp: App {
                 .environmentObject(model.monitor)
                 .environmentObject(model.toolManager)
                 .environmentObject(model.tagEditor)
-                // Room for sidebar, a usable viewer and the inspector.
-                .frame(minWidth: 1080, minHeight: 620)
+                // Room for sidebar, a usable viewer and the inspector. Set on the window rather than with a SwiftUI
+                // frame: while the sidebar slides in, SwiftUI re-checks a frame minimum against the split view's
+                // momentarily larger size and briefly squeezes the toolbar into its overflow menu.
+                .background(WindowMinimumSize(width: 1080, height: 620))
         }
         .defaultSize(width: 1320, height: 820)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -146,5 +153,19 @@ private struct MenuBarIcon: View {
     @ObservedObject var manager: JobManager
     var body: some View {
         Image(systemName: manager.activeJobs.isEmpty ? "opticaldiscdrive" : "opticaldiscdrive.fill")
+    }
+}
+
+/// Sets the minimum content size of the window that hosts this view.
+private struct WindowMinimumSize: NSViewRepresentable {
+    let width: CGFloat
+    let height: CGFloat
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            view.window?.contentMinSize = NSSize(width: width, height: height)
+        }
     }
 }

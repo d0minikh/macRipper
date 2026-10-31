@@ -55,14 +55,13 @@ struct VideoTranscoder {
     private func handbrake(_ source: Source, _ output: URL, _ runner: ProcessRunner, _ log: JobLogger?,
                            _ onProgress: @escaping (Double) -> Void) async throws {
         guard let hb = Tools.handbrakeCLI(config) else { throw RipError.missingTool("HandBrakeCLI (brew install handbrake)") }
-        let preset = discType == .bluray ? config.handbrakePresetBD : config.handbrakePresetDVD
         var args: [String]
         switch source {
         case .file(let url): args = ["-i", url.path]
         case .backupTitle(let url, let title):
             args = ["-i", url.path] + (title.map { ["-t", "\($0)"] } ?? ["--main-feature"])
         }
-        args += ["-o", output.path, "--preset", preset] + Self.splitArgs(config.handbrakeExtraArgs)
+        args += ["-o", output.path] + config.handbrakePresetArguments(bluray: discType == .bluray)
         try await runner.run(hb, args, log: log) { line in
             if let p = Self.handbrakeProgress(line) { onProgress(p) }
         }
@@ -74,7 +73,7 @@ struct VideoTranscoder {
         guard case .file(let input) = source else {
             throw RipError.failed("FFmpeg cannot process backup folders – use HandBrake or the MKV method")
         }
-        let args = ["-y", "-hide_banner", "-nostats", "-i", input.path] + Self.splitArgs(config.ffmpegArgs)
+        let args = ["-y", "-hide_banner", "-nostats", "-i", input.path] + config.ffmpegArguments(bluray: discType == .bluray)
             + ["-progress", "pipe:1", output.path]
         try await runner.run(ff, args, log: log) { line in
             if duration > 0, line.hasPrefix("out_time_us="), let us = Double(line.dropFirst(12)) {

@@ -41,12 +41,14 @@ struct AudioInfoForm: View {
                 TextField("Barcode", text: infoBinding(\.barcode), prompt: Text("EAN / UPC"))
                 TextField("Country", text: infoBinding(\.country), prompt: Text("Code, e.g. DE"))
                 LabeledContent("Disc") {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         TextField("Disc", value: infoBinding(\.discNumber), format: .number)
-                            .labelsHidden().frame(width: 40).multilineTextAlignment(.trailing)
+                            .labelsHidden().multilineTextAlignment(.trailing)
+                            .frame(width: NumberFieldWidth.fitting("\(infoBinding(\.discNumber).wrappedValue)"))
                         Text("of").foregroundStyle(.secondary)
                         TextField("Discs", value: infoBinding(\.discTotal), format: .number)
-                            .labelsHidden().frame(width: 40).multilineTextAlignment(.trailing)
+                            .labelsHidden().multilineTextAlignment(.leading)
+                            .frame(width: NumberFieldWidth.fitting("\(infoBinding(\.discTotal).wrappedValue)"))
                     }
                 }
                 TextField("Comment", text: infoBinding(\.comment), axis: .vertical).lineLimit(1...3)
@@ -214,20 +216,28 @@ struct CoverImageView: View {
 
     var body: some View {
         Group {
-            if let cover, let image = CoverCache.image(for: cover, points: size) {
-                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+            if let cover {
+                CoverArtwork(cover: cover, points: size) { image in
+                    image.resizable().interpolation(.high).scaledToFit()
+                } placeholder: { loading in
+                    if loading { Rectangle().fill(.quaternary) } else { noCover }
+                }
             } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: size * 0.3))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.quaternary)
+                noCover
             }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
         .id(cover?.path ?? "none")
+    }
+
+    private var noCover: some View {
+        Image(systemName: "music.note")
+            .font(.system(size: size * 0.3))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.quaternary)
     }
 }
 

@@ -68,7 +68,9 @@ enum Notifier {
         }
         let appriseURLs = config.appriseURLs.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
         if config.appriseEnabled, !appriseURLs.isEmpty, let apprise = Tools.apprise {
-            _ = try? await ProcessRunner().run(apprise, ["-t", title, "-b", body] + appriseURLs, log: log)
+            // Apprise URLs carry the services' tokens; the job log (also served by the web interface) must not.
+            _ = try? await ProcessRunner().run(apprise, ["-t", title, "-b", body] + appriseURLs, log: log,
+                                               redacting: Set(appriseURLs))
         }
     }
 

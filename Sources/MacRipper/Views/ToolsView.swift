@@ -50,7 +50,7 @@ struct ToolsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Tools")
-        .task { await tools.refresh() }
+        .task { await tools.refreshIfStale() }
     }
 
     private var homebrewMissing: some View {

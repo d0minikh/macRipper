@@ -35,6 +35,9 @@ final class ToolManager: ObservableObject {
 
     private let configStore: ConfigStore
     private var runner = ProcessRunner()
+    private var lastRefresh: Date?
+    private var pendingOutput = ""
+    private var outputFlushScheduled = false
     nonisolated static let makemkvDownloadPage = URL(string: "https://www.makemkv.com/download/")!
     nonisolated static let homebrewInstallCommand =
         #"/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)""#
@@ -63,6 +66,19 @@ final class ToolManager: ObservableObject {
     var updatesAvailable: Int { tools.filter(\.updateAvailable).count }
 
     // MARK: - Version checks
+
+    /// Checking runs `brew info` and asks makemkv.com, which costs a few seconds of CPU and network. Opening the Tools
+    /// page again shortly after only looks up the paths, which may have changed in Settings.
+    func refreshIfStale() async {
+        guard let lastRefresh, Date().timeIntervalSince(lastRefresh) < 15 * 60 else {
+            await refresh()
+            return
+        }
+        let paths = Dictionary(uniqueKeysWithValues: baseTools().map { ($0.id, $0.path) })
+        for i in tools.indices where tools[i].path != paths[tools[i].id] ?? nil {
+            tools[i].path = paths[tools[i].id] ?? nil
+        }
+    }
 
     func refresh() async {
         guard !refreshing else { return }
@@ -95,6 +111,7 @@ final class ToolManager: ObservableObject {
             }
         }
         tools = updated
+        lastRefresh = Date()
     }
 
     struct BrewFormulaInfo: Equatable {
@@ -126,9 +143,7 @@ final class ToolManager: ObservableObject {
     }
 
     nonisolated static func latestMakeMKV() async throws -> (version: String, url: URL) {
-        var req = URLRequest(url: makemkvDownloadPage, timeoutInterval: 20)
-        req.setValue(Metadata.userAgent, forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await fetch(makemkvDownloadPage)
         guard let version = parseMakeMKVVersion(String(decoding: data, as: UTF8.self)) else {
             throw RipError.failed("Could not find the MakeMKV download on makemkv.com")
         }
@@ -146,13 +161,22 @@ final class ToolManager: ObservableObject {
 
     nonisolated static func publishedMakeMKVHash(version: String) async throws -> String {
         let url = URL(string: "https://www.makemkv.com/download/makemkv-sha-\(version).txt")!
-        var req = URLRequest(url: url, timeoutInterval: 20)
-        req.setValue(Metadata.userAgent, forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await fetch(url)
         guard let hash = parseHashFile(String(decoding: data, as: UTF8.self), file: "makemkv_v\(version)_osx.dmg") else {
             throw RipError.failed("No published checksum found for MakeMKV \(version) – not installing")
         }
         return hash
+    }
+
+    /// GET that fails on HTTP errors, so an error page is never taken for the download page or the checksum file.
+    private nonisolated static func fetch(_ url: URL) async throws -> Data {
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.setValue(Metadata.userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw RipError.failed("\(url.host ?? "Server") answered with HTTP \(http.statusCode)")
+        }
+        return data
     }
 
     /// Finds `<sha256>  <file>` in MakeMKV's (PGP clear-signed) hash file.
@@ -192,9 +216,11 @@ final class ToolManager: ObservableObject {
         busyTool = id
         runner = ProcessRunner()
         output = ""
+        pendingOutput = ""
         lastError = nil
         progress = nil
         defer {
+            flushOutput()
             busyTool = nil
             activity = ""
             progress = nil
@@ -225,9 +251,26 @@ final class ToolManager: ObservableObject {
 
     func cancel() { runner.cancel() }
 
+    /// Homebrew prints hundreds of lines. Publishing each one redrew the Tools page and laid out the whole console text
+    /// again per line; lines are collected and shown a few times per second instead.
     private func append(_ line: String) {
-        output += line + "\n"
-        if output.count > 60_000 { output = String(output.suffix(50_000)) }
+        pendingOutput += line + "\n"
+        guard !outputFlushScheduled else { return }
+        outputFlushScheduled = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            self?.flushOutput()
+        }
+    }
+
+    private func flushOutput() {
+        outputFlushScheduled = false
+        guard !pendingOutput.isEmpty else { return }
+        var text = output + pendingOutput
+        pendingOutput = ""
+        // utf8.count is O(1); count would walk the whole text for every flush.
+        if text.utf8.count > 60_000 { text = String(text.suffix(50_000)) }
+        output = text
     }
 
     private func brew(_ command: String, formula: String, name: String) async throws {

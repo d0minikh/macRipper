@@ -106,7 +106,9 @@ struct AudioRipper {
             .replacingOccurrences(of: "{trackartist}", with: sanitize(tags.artist))
             .replacingOccurrences(of: "{album}", with: sanitize(tags.album))
             .replacingOccurrences(of: "{genre}", with: sanitize(tags.genre))
-            .replacingOccurrences(of: "{year}", with: tags.year.isEmpty ? "----" : tags.year)
+            // The date comes from MusicBrainz or the user like every other tag, so it is cleaned as well: "../x" as
+            // a year would otherwise move the folder outside the music folder.
+            .replacingOccurrences(of: "{year}", with: tags.year.isEmpty ? "----" : sanitize(tags.year))
             .replacingOccurrences(of: "{disc}", with: "\(max(tags.disc, 1))")
             .replacingOccurrences(of: "{track}", with: String(format: "%02d", tags.track))
             .replacingOccurrences(of: "{title}", with: sanitize(tags.title))
@@ -177,22 +179,32 @@ enum FLACTagger {
 
     static func write(_ tags: AudioTags, to url: URL, preservingOtherTags: Bool = false,
                       keepExistingCover: Bool = false) throws {
-        var data = try Data(contentsOf: url)
-        guard data.count > 8, data.prefix(4) == Data("fLaC".utf8) else { return }
+        // Only the metadata blocks are read; the audio frames behind them are copied in chunks when the file is
+        // written, so a large hi-res file never has to fit into memory.
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let size = try handle.seekToEnd()
+        try handle.seek(toOffset: 0)
+        guard size > 8, try handle.read(upToCount: 4) == Data("fLaC".utf8) else { return }
 
         // Collect existing metadata blocks, dropping old comments/pictures and padding.
-        var pos = 4
+        var pos: UInt64 = 4
         var blocks: [(type: UInt8, body: Data)] = []
         var keptFields: [String] = []
         var vendor = "MacRipper"
         var last = false
-        while !last, pos + 4 <= data.count {
-            let header = data[data.startIndex + pos]
-            last = header & 0x80 != 0
-            let type = header & 0x7F
-            let len = Int(data[pos + 1]) << 16 | Int(data[pos + 2]) << 8 | Int(data[pos + 3])
-            guard pos + 4 + len <= data.count else { throw RipError.failed("\(url.lastPathComponent) is not a valid FLAC file") }
-            let body = data.subdata(in: (pos + 4)..<(pos + 4 + len))
+        while !last, pos + 4 <= size {
+            guard let header = try handle.read(upToCount: 4), header.count == 4 else { break }
+            let h = [UInt8](header)
+            last = h[0] & 0x80 != 0
+            let type = h[0] & 0x7F
+            let len = Int(h[1]) << 16 | Int(h[2]) << 8 | Int(h[3])
+            guard pos + 4 + UInt64(len) <= size else { throw RipError.failed("\(url.lastPathComponent) is not a valid FLAC file") }
+            // Padding and a comment that is replaced anyway are skipped without reading them.
+            let skipped = type == 1 || (type == 4 && !preservingOtherTags)
+            let body = skipped ? Data() : try handle.read(upToCount: len) ?? Data()
+            guard skipped || body.count == len else { throw RipError.failed("\(url.lastPathComponent) is not a valid FLAC file") }
+            if skipped { try handle.seek(toOffset: pos + 4 + UInt64(len)) }
             switch type {
             case 4 where preservingOtherTags:
                 if let comment = parseVorbisComment(body) {
@@ -209,9 +221,8 @@ enum FLACTagger {
             case 1, 4: break
             default: blocks.append((type, body))
             }
-            pos += 4 + len
+            pos += 4 + UInt64(len)
         }
-        let audio = data.subdata(in: pos..<data.count)
 
         blocks.append((4, vorbisComment(tags, vendor: vendor, extraFields: keptFields)))
         if let cover = tags.cover {
@@ -222,7 +233,7 @@ enum FLACTagger {
         // Some padding lets other taggers edit in place later.
         blocks.append((1, Data(count: 4096)))
 
-        data = Data("fLaC".utf8)
+        var data = Data("fLaC".utf8)
         for (i, block) in blocks.enumerated() {
             let isLast = i == blocks.count - 1
             data.append((isLast ? 0x80 : 0) | block.type)
@@ -230,8 +241,7 @@ enum FLACTagger {
             data.append(contentsOf: [UInt8(len >> 16 & 0xFF), UInt8(len >> 8 & 0xFF), UInt8(len & 0xFF)])
             data.append(block.body)
         }
-        data.append(audio)
-        try FileWriting.replace(url, with: data)
+        try FileWriting.replace(url, with: [.data(data), .original(pos..<size)])
     }
 
     private static func le32(_ v: Int) -> Data {

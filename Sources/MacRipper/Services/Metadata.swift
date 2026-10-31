@@ -292,6 +292,9 @@ enum Metadata {
     }
 
     static func release(id: String, trackCount: Int) async throws -> AudioRelease {
+        // The ID becomes part of the URL path; anything but a MusicBrainz ID (a UUID) would change the request or
+        // make the URL invalid.
+        guard UUID(uuidString: id) != nil else { throw MetadataError.badResponse("invalid release ID \(id)") }
         let json = try await getJSON(url("https://musicbrainz.org/ws/2/release/\(id)", [
             "inc": releaseIncludes, "fmt": "json",
         ]))
@@ -377,8 +380,15 @@ enum Metadata {
         return release
     }
 
+    /// Web addresses only: poster URLs come from metadata services and must never point at local files.
+    static func webURL(_ string: String) -> URL? {
+        guard let url = URL(string: string), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     static func downloadImage(_ urlString: String, to dest: URL) async {
-        guard let url = URL(string: urlString) else { return }
+        guard let url = webURL(urlString) else { return }
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         if let (data, resp) = try? await URLSession.shared.data(for: req),

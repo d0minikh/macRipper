@@ -170,24 +170,24 @@ private struct TagInfoForm: View {
     private func numberPair(_ title: String, _ number: WritableKeyPath<AudioTags, Int>,
                             _ total: WritableKeyPath<AudioTags, Int>, _ tracks: [LibraryTrack]) -> some View {
         LabeledContent(title) {
-            HStack(spacing: 6) {
-                numberField(title, number, tracks)
+            HStack(spacing: 4) {
+                numberField(title, number, tracks, alignment: .trailing)
                 Text("of").foregroundStyle(.secondary)
-                numberField("\(title) total", total, tracks)
+                numberField("\(title) total", total, tracks, alignment: .leading)
             }
         }
     }
 
     private func numberField(_ title: String, _ keyPath: WritableKeyPath<AudioTags, Int>,
-                             _ tracks: [LibraryTrack]) -> some View {
-        MultiValueField(title, targets: tracks.map(\.id),
-                        values: tracks.map { $0.tags[keyPath: keyPath] == 0 ? "" : "\($0.tags[keyPath: keyPath])" }) { ids, value in
+                             _ tracks: [LibraryTrack], alignment: TextAlignment) -> some View {
+        let values = tracks.map { $0.tags[keyPath: keyPath] == 0 ? "" : "\($0.tags[keyPath: keyPath])" }
+        return MultiValueField(title, targets: tracks.map(\.id), values: values) { ids, value in
             let number = Int(value.trimmingCharacters(in: .whitespaces)) ?? 0
             editor.edit(ids) { $0[keyPath: keyPath] = max(0, number) }
         }
         .labelsHidden()
-        .frame(width: 44)
-        .multilineTextAlignment(.trailing)
+        .frame(width: NumberFieldWidth.fitting(Set(values).count > 1 ? "Mixed" : values.first ?? ""))
+        .multilineTextAlignment(alignment)
     }
 }
 

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Development helpers, only compiled into debug builds:
 /// - MACRIPPER_DEMO=1 adds sample jobs so every view can be inspected without a disc.
-/// - MACRIPPER_SNAPSHOT=/path/prefix writes PNG snapshots of the app's windows.
+/// - MACRIPPER_SNAPSHOT=/path/prefix writes PNG snapshots of the app's windows; MACRIPPER_SNAPSHOT_SCROLL=<points>
+///   scrolls them down first.
 /// - MACRIPPER_RIP_PRESENT=1 starts jobs for discs that were already inserted at launch.
 /// - MACRIPPER_SELECT=tools|history|tags|tagalbum|tagall opens the Tools section, the newest history job, the Tag Editor,
 ///   its first album, or the Tag Editor with all albums selected on launch.
@@ -17,6 +18,9 @@ import SwiftUI
 ///   (window snapshots cannot capture the Liquid Glass inspector column).
 /// - MACRIPPER_INSPECTOR=0|1 hides or shows the inspector panel on launch.
 /// - MACRIPPER_SETTINGS_TAB=<tab> opens Settings on that tab (general, video, audio, metadata, notifications, advanced).
+/// - MACRIPPER_WINDOW_WIDTH=<points> resizes the main window on launch.
+/// - MACRIPPER_TOGGLE_SIDEBAR=<seconds> hides and shows the sidebar three times, starting after the delay.
+/// - MACRIPPER_SETTINGS_HEIGHT=<points> makes the Settings window taller, so snapshots show a whole tab.
 @MainActor
 enum DebugSupport {
     private static var inspectorWindow: NSWindow?
@@ -72,6 +76,20 @@ enum DebugSupport {
                 manager.monitor.discs.forEach(manager.startJob(for:))
             }
         }
+        if let delay = Double(env["MACRIPPER_TOGGLE_SIDEBAR"] ?? "") {
+            // Collapses the sidebar and shows it again, to watch the layout while the split view animates.
+            // The same action the toolbar button sends, delivered straight to the split view's controller.
+            func toggle() {
+                func splitView(in view: NSView) -> NSSplitView? {
+                    view as? NSSplitView ?? view.subviews.lazy.compactMap(splitView).first
+                }
+                let split = NSApp.windows.lazy.filter(\.isVisible).compactMap(\.contentView).compactMap(splitView).first
+                (split?.delegate as? NSSplitViewController)?.toggleSidebar(nil)
+            }
+            for step in 0..<6 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay + Double(step) * 1.2) { toggle() }
+            }
+        }
         if let prefix = env["MACRIPPER_SNAPSHOT"] {
             let delay = Double(env["MACRIPPER_SNAPSHOT_DELAY"] ?? "") ?? 3
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { snapshot(prefix) }
@@ -79,6 +97,22 @@ enum DebugSupport {
     }
 
     static func snapshot(_ prefix: String) {
+        if let offset = Double(ProcessInfo.processInfo.environment["MACRIPPER_SNAPSHOT_SCROLL"] ?? "") {
+            for window in NSApp.windows where window.isVisible {
+                scrollViews(in: window.contentView).forEach { $0.documentView?.scroll(NSPoint(x: 0, y: offset)) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { capture(prefix) }
+        } else {
+            capture(prefix)
+        }
+    }
+
+    private static func scrollViews(in view: NSView?) -> [NSScrollView] {
+        guard let view else { return [] }
+        return (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+    }
+
+    private static func capture(_ prefix: String) {
         for (i, window) in NSApp.windows.enumerated() where window.isVisible {
             guard let view = window.contentView?.superview ?? window.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }

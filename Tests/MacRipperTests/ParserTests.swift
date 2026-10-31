@@ -184,6 +184,51 @@ import Testing
         #expect(!WebServer.tokensMatch("", ""))
     }
 
+    @Test func webRequestIsParsedOnceTheHeadersAreComplete() throws {
+        // A request split over several TCP segments is not answered (with 401) before its token header arrived.
+        #expect(WebServer.parse(Data("GET /api/jobs HTTP/1.1\r\nX-MacRipper-To".utf8)) == nil)
+        let request = try #require(WebServer.parse(Data(
+            "POST /api/jobs/x/start?token=q HTTP/1.1\r\nHost: localhost\r\nX-MacRipper-Token: abc\r\n\r\n".utf8)))
+        #expect(request.method == "POST" && request.path == "/api/jobs/x/start")
+        #expect(request.queryToken == "q" && request.headerToken == "abc")
+    }
+
+    @Test func secretsAreMaskedInLoggedCommands() {
+        let logged = ProcessRunner.loggedArguments(["-t", "Rip done", "pover://user@secret"], redacting: ["pover://user@secret"])
+        #expect(logged == "-t \"Rip done\" ••••••")
+    }
+
+    @Test func yearCannotLeaveTheMusicFolder() {
+        var tags = AudioTags()
+        tags.album = "Album"
+        tags.date = "../x"
+        #expect(!AudioRipper.expand("{year}/{album}", tags).contains(".."))
+    }
+
+    @Test func posterURLsMustBeWebAddresses() {
+        #expect(Metadata.webURL("https://image.tmdb.org/t/p/w342/a.jpg") != nil)
+        #expect(Metadata.webURL("file:///etc/passwd") == nil)
+        #expect(Metadata.webURL("") == nil)
+    }
+
+    @Test func logTailReadsOnlyWhatWasAppended() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tail-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("one\ntwo\n".utf8).write(to: url)
+        let first = try #require(LogTail.read(url, from: nil, limit: 1024))
+        #expect(first.text == "one\ntwo\n" && first.replacesText && !first.truncated)
+        #expect(LogTail.read(url, from: first.size, limit: 1024) == nil)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("three\n".utf8))
+        try handle.close()
+        let next = try #require(LogTail.read(url, from: first.size, limit: 1024))
+        #expect(next.text == "three\n" && !next.replacesText)
+        // Only the end of a long log is read, starting at a whole line.
+        let tail = try #require(LogTail.read(url, from: nil, limit: 8))
+        #expect(tail.truncated && tail.text == "three\n")
+    }
+
     @Test func formEncodingEscapesReservedCharacters() {
         #expect(Notifier.formEncode(["message": "a&b=c d+e"]) == "message=a%26b%3Dc%20d%2Be")
     }

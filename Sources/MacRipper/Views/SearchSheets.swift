@@ -23,7 +23,7 @@ struct VideoSearchSheet: View {
             if let error { Text(error).foregroundStyle(.red) }
             List(results) { r in
                 HStack(spacing: 12) {
-                    AsyncImage(url: URL(string: r.posterURL)) { $0.resizable().scaledToFit() } placeholder: {
+                    AsyncImage(url: Metadata.webURL(r.posterURL)) { $0.resizable().scaledToFit() } placeholder: {
                         Color.secondary.opacity(0.1)
                     }
                     .frame(width: 40, height: 58)

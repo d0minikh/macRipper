@@ -164,13 +164,15 @@ struct TagLibraryView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         status
                         let entries = editor.sortedAlbums
+                        // Built once per redraw; building it per card made the grid quadratic in the number of albums.
+                        let allAlbums = entries.map(\.album)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20, alignment: .top)],
                                   alignment: .leading, spacing: 24) {
                             ForEach(entries, id: \.album.id) { entry in
                                 AlbumCard(album: entry.album, summary: entry.summary,
                                           isSelected: albumSelection.contains(entry.album.id),
-                                          menuAlbums: menuAlbums(for: entry.album, in: entries.map(\.album))) {
-                                    click(entry.album.id, order: entries.map(\.album.id))
+                                          menuAlbums: menuAlbums(for: entry.album, in: allAlbums)) {
+                                    click(entry.album.id, order: allAlbums.map(\.id))
                                 } open: {
                                     selection = .tagAlbum(entry.album.id)
                                 }
@@ -213,9 +215,14 @@ struct TagLibraryView: View {
     private var status: some View {
         if let loading = editor.loading {
             VStack(alignment: .leading, spacing: 4) {
-                ProgressView(value: Double(loading.done), total: Double(max(loading.total, 1)))
-                    .frame(maxWidth: 360)
-                Text("Reading \(loading.done) of \(loading.total) files…").font(.callout).foregroundStyle(.secondary)
+                if loading.total == 0 {
+                    ProgressView().progressViewStyle(.linear).frame(maxWidth: 360)
+                    Text("Looking for music files…").font(.callout).foregroundStyle(.secondary)
+                } else {
+                    ProgressView(value: Double(loading.done), total: Double(max(loading.total, 1)))
+                        .frame(maxWidth: 360)
+                    Text("Reading \(loading.done) of \(loading.total) files…").font(.callout).foregroundStyle(.secondary)
+                }
             }
         }
         if let notice = editor.notice {
@@ -357,19 +364,27 @@ struct TagCoverThumbnail: View {
 
     var body: some View {
         Group {
-            if let cover, let image = CoverCache.image(for: cover, points: size) {
-                Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
+            if let cover {
+                CoverArtwork(cover: cover, points: size) { image in
+                    image.resizable().interpolation(.high).scaledToFill()
+                } placeholder: { loading in
+                    if loading { Rectangle().fill(.quaternary) } else { tile }
+                }
             } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: size * 0.45, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: size, height: size)
-                    .background(DiscType.audioCD.tint.gradient)
+                tile
             }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
         .accessibilityHidden(true)
+    }
+
+    private var tile: some View {
+        Image(systemName: "music.note")
+            .font(.system(size: size * 0.45, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(DiscType.audioCD.tint.gradient)
     }
 }
 

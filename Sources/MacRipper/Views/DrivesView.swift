@@ -76,8 +76,8 @@ private struct StatsStrip: View {
         HStack(spacing: 12) {
             tile("\(monitor.discs.count)", "Discs inserted", "opticaldisc", .accentColor)
             tile("\(manager.activeJobs.count)", "Running", "waveform", .orange)
-            tile("\(manager.finishedJobs.filter { $0.status == .success }.count)", "Finished", "checkmark.circle", .green)
-            tile("\(manager.finishedJobs.filter { $0.status == .failed }.count)", "Failed", "exclamationmark.triangle", .red)
+            tile("\(manager.succeededCount)", "Finished", "checkmark.circle", .green)
+            tile("\(manager.failedCount)", "Failed", "exclamationmark.triangle", .red)
         }
     }
 

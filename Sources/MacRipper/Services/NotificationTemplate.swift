@@ -92,7 +92,7 @@ enum NotificationTemplate {
             "drive": job.driveName,
             "imdb": job.imdbID,
             "imdb_url": job.imdbID.isEmpty ? "" : "https://www.imdb.com/title/\(job.imdbID)/",
-            "host": Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
+            "host": LocalHost.computerName,
             "job_id": job.id.uuidString,
         ]
     }

@@ -26,6 +26,7 @@ struct ContentView: View {
     /// Albums selected in the Tag Editor's cover grid; the inspector edits them together.
     @ViewState private var tagAlbumSelection: Set<UUID> = []
     @ViewState private var tagSheet: TagSheet?
+    @ViewState private var windowWidth: CGFloat = .infinity
     @SceneStorage("showInspector") private var showInspector = true
     #if DEBUG
     @Environment(\.openSettings) private var openSettings
@@ -68,6 +69,31 @@ struct ContentView: View {
     }
 
     var body: some View {
+        // The inspector sits beside the split view, not in its detail column, so it stays put while the sidebar
+        // slides in or out.
+        ZStack(alignment: .trailing) {
+            splitView
+            inspector
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .animation(.smooth(duration: 0.3), value: showInspector)
+    }
+
+    @ViewBuilder private var inspector: some View {
+        if showInspector {
+            InspectorPanel(jobID: selectedJobID, tagAlbumIDs: tagScopeAlbums.map(\.id), tagSelection: tagSelection,
+                           tagSheet: $tagSheet,
+                           placeholder: selection?.isTagEditor == true
+                               ? "Select one or more albums to see and edit their tags."
+                               : "Select a job to see and edit its details.")
+                .frame(width: Self.panelWidth)
+                .padding(.trailing, 10)
+                .padding(.bottom, 10)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+    }
+
+    private var splitView: some View {
         NavigationSplitView {
             LibrarySidebar(selection: $selection)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
@@ -78,18 +104,10 @@ struct ContentView: View {
                 // the available width instead.
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 // The inspector floats over the page; the page keeps its width for content and its background
-                // continues underneath the glass.
+                // continues underneath the glass. The panel itself is placed beside the split view (see body).
                 .safeAreaInset(edge: .trailing, spacing: 0) {
                     if showInspector {
-                        InspectorPanel(jobID: selectedJobID, tagAlbumIDs: tagScopeAlbums.map(\.id), tagSelection: tagSelection,
-                                       tagSheet: $tagSheet,
-                                       placeholder: selection?.isTagEditor == true
-                                           ? "Select one or more albums to see and edit their tags."
-                                           : "Select a job to see and edit its details.")
-                            .frame(width: Self.panelWidth)
-                            .padding(.trailing, 10)
-                            .padding(.bottom, 10)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        Color.clear.frame(width: Self.panelWidth + 10)
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -146,6 +164,15 @@ struct ContentView: View {
         let env = ProcessInfo.processInfo.environment
         if env["MACRIPPER_SETTINGS_TAB"] != nil { openSettings() }
         if let panel = env["MACRIPPER_INSPECTOR"] { showInspector = panel == "1" }
+        if let width = Double(env["MACRIPPER_WINDOW_WIDTH"] ?? "") {
+            // After the window restored its saved frame and minimum size.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.height > 500 }) else { return }
+                var frame = window.frame
+                frame.size.width = width
+                window.setFrame(frame, display: true)
+            }
+        }
         switch env["MACRIPPER_SELECT"] {
         case "tools": selection = .tools
         case "tags": selection = .tagEditor
@@ -170,7 +197,7 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            ActivityLCD(selectedJobID: selectedJobID, selection: $selection)
+            ActivityLCD(selectedJobID: selectedJobID, selection: $selection, windowWidth: windowWidth)
         }
         // Separate ifs instead of one else-if chain, which the type checker cannot handle in reasonable time.
         // At most one of them applies, because each belongs to a different page.
@@ -419,14 +446,17 @@ private struct LibrarySidebar: View {
 
     /// History grouped like Finder's recents: Today, Yesterday, Previous 7 Days, Earlier.
     private var historyGroups: [(title: String, jobs: [Job])] {
+        // The sidebar redraws several times a second while a disc rips; comparing against precomputed day boundaries
+        // avoids two calendar calculations per history entry on every redraw.
         let calendar = Calendar.current
         let now = Date()
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let weekAgo = now.addingTimeInterval(-7 * 86_400)
         var buckets: [(String, [Job])] = [("Today", []), ("Yesterday", []), ("Previous 7 Days", []), ("Earlier", [])]
         for job in manager.finishedJobs {
             let date = job.finished ?? job.created
-            let index = calendar.isDateInToday(date) ? 0
-                : calendar.isDateInYesterday(date) ? 1
-                : (now.timeIntervalSince(date) < 7 * 86_400 ? 2 : 3)
+            let index = date >= today ? 0 : date >= yesterday ? 1 : date > weekAgo ? 2 : 3
             buckets[index].1.append(job)
         }
         return buckets.filter { !$0.1.isEmpty }.map { (title: $0.0, jobs: $0.1) }
@@ -469,9 +499,13 @@ struct JobThumbnail: View {
 
     var body: some View {
         Group {
-            if let cover = job.audioInfo?.cover, let image = CoverCache.image(for: cover, points: size) {
-                Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
-            } else if let url = URL(string: job.posterURL), !job.posterURL.isEmpty {
+            if let cover = job.audioInfo?.cover {
+                CoverArtwork(cover: cover, points: size) { image in
+                    image.resizable().interpolation(.high).scaledToFill()
+                } placeholder: { loading in
+                    if loading { Rectangle().fill(.quaternary) } else { symbol }
+                }
+            } else if let url = Metadata.webURL(job.posterURL) {
                 RemoteImage(url: url, points: size, fill: true) { symbol }
             } else {
                 symbol
