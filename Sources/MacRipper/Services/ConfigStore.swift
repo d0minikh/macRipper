@@ -45,6 +45,13 @@ final class ConfigStore: ObservableObject {
         if !fileSecrets.isEmpty { save(config) }
     }
 
+    /// Writes pending changes now. Saving is debounced and the Keychain is written in the background, so a
+    /// change made right before quitting would be lost otherwise.
+    func flush() {
+        save(config)
+        keychainQueue.sync {}
+    }
+
     private func save(_ cfg: AppConfig) {
         let secrets = cfg.secrets
         if secretsLoaded, secrets != savedSecrets {

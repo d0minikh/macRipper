@@ -181,7 +181,13 @@ enum Metadata {
     static func identifyVideo(label: String, config: AppConfig) async -> VideoSearchResult? {
         var words = DiscIdentifier.cleanLabel(label).split(separator: " ").map(String.init)
         while !words.isEmpty {
-            if let hit = try? await searchVideo(words.joined(separator: " "), config: config).first { return hit }
+            do {
+                if let hit = try await searchVideo(words.joined(separator: " "), config: config).first { return hit }
+            } catch is URLError {
+                // Offline or the service does not answer: a shorter query fails the same way, and every attempt
+                // would wait for its timeout before the rip starts.
+                return nil
+            } catch {}
             words.removeLast()
         }
         return nil

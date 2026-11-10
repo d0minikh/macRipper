@@ -62,8 +62,10 @@ final class WebServer {
         openConnections += 1
         conn.stateUpdateHandler = { [weak self] state in
             switch state {
-            case .cancelled, .failed:
-                Task { @MainActor in self?.openConnections -= 1 }
+            // A failed connection still has to be cancelled, and is reported as cancelled afterwards. Counting
+            // both states would free its slot twice and let the limit drift.
+            case .failed: conn.cancel()
+            case .cancelled: Task { @MainActor in self?.openConnections -= 1 }
             default: break
             }
         }

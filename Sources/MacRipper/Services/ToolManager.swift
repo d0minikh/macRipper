@@ -300,7 +300,8 @@ final class ToolManager: ObservableObject {
         // MakeMKV is not code signed, so the published SHA-256 is the only integrity check available.
         activity = "Verifying the download…"
         let expected = try await Self.publishedMakeMKVHash(version: latest.version)
-        let actual = try Self.sha256(of: dmg)
+        // Hashing reads the whole image; keep that off the main thread.
+        let actual = try await Task.detached(priority: .userInitiated) { try Self.sha256(of: dmg) }.value
         guard actual == expected else {
             throw RipError.failed("Checksum mismatch for the MakeMKV download – not installing (expected \(expected), got \(actual))")
         }
@@ -368,22 +369,44 @@ final class ToolManager: ObservableObject {
 /// URLSession download with progress reporting.
 private final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let onProgress: @Sendable (Double) -> Void
+    // The delegate queue, the caller and a cancellation all get here, in any order.
+    private let lock = NSLock()
     private var continuation: CheckedContinuation<URL, Error>?
+    private var result: Result<URL, Error>?
 
     private init(onProgress: @escaping @Sendable (Double) -> Void) { self.onProgress = onProgress }
+
+    private func wait(_ cont: CheckedContinuation<URL, Error>) {
+        lock.lock(); defer { lock.unlock() }
+        if let result { cont.resume(with: result) } else { continuation = cont }
+    }
+
+    private func finish(_ outcome: Result<URL, Error>) {
+        lock.lock(); defer { lock.unlock() }
+        guard result == nil else { return }
+        result = outcome
+        continuation?.resume(with: outcome)
+        continuation = nil
+    }
 
     static func download(_ url: URL, onProgress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let delegate = Downloader(onProgress: onProgress)
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+        var req = URLRequest(url: url)
+        req.setValue(Metadata.userAgent, forHTTPHeaderField: "User-Agent")
+        // The task exists before a cancellation can arrive: cancelling the session first and creating the task
+        // afterwards raises an exception.
+        let task = session.downloadTask(with: req)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
-                delegate.continuation = cont
-                var req = URLRequest(url: url)
-                req.setValue(Metadata.userAgent, forHTTPHeaderField: "User-Agent")
-                session.downloadTask(with: req).resume()
+                delegate.wait(cont)
+                if Task.isCancelled { task.cancel(); delegate.finish(.failure(CancellationError())) } else { task.resume() }
             }
-        } onCancel: { session.invalidateAndCancel() }
+        } onCancel: {
+            task.cancel()
+            delegate.finish(.failure(CancellationError()))
+        }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
@@ -399,17 +422,17 @@ private final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked
                 throw RipError.failed("Download failed: HTTP \(http.statusCode)")
             }
             try FileManager.default.moveItem(at: location, to: dest)
-            continuation?.resume(returning: dest)
+            lock.lock()
+            let abandoned = result != nil
+            lock.unlock()
+            // Cancelled in the meantime: nobody will pick the file up.
+            if abandoned { try? FileManager.default.removeItem(at: dest) } else { finish(.success(dest)) }
         } catch {
-            continuation?.resume(throwing: error)
+            finish(.failure(error))
         }
-        continuation = nil
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error {
-            continuation?.resume(throwing: error)
-            continuation = nil
-        }
+        if let error { finish(.failure(error)) }
     }
 }

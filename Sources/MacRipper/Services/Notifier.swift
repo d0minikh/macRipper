@@ -29,6 +29,9 @@ enum Notifier {
                 .add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
         }
 
+        // Requests are prepared here and sent together: one slow or unreachable service must not delay the
+        // others, and the start notification is awaited before the rip begins.
+        var requests: [URLRequest] = []
         if config.pushoverEnabled, !config.pushoverUserKey.isEmpty, !config.pushoverAppToken.isEmpty {
             var form = ["token": config.pushoverAppToken, "user": config.pushoverUserKey, "title": title,
                         "message": body, "priority": "\(config.pushoverPriority)"]
@@ -38,25 +41,25 @@ enum Notifier {
                 form["url"] = "https://www.imdb.com/title/\(imdb)/"
                 form["url_title"] = "IMDb"
             }
-            await post("https://api.pushover.net/1/messages.json", form: form, log: log)
+            requests += [request("https://api.pushover.net/1/messages.json", form: form)].compactMap { $0 }
         }
         if config.pushbulletEnabled, !config.pushbulletKey.isEmpty {
-            await post("https://api.pushbullet.com/v2/pushes",
-                       json: ["type": "note", "title": title, "body": body],
-                       headers: ["Access-Token": config.pushbulletKey], log: log)
+            requests += [request("https://api.pushbullet.com/v2/pushes",
+                                 json: ["type": "note", "title": title, "body": body],
+                                 headers: ["Access-Token": config.pushbulletKey])].compactMap { $0 }
         }
         if config.iftttEnabled, !config.iftttKey.isEmpty {
             let event = config.iftttEvent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
             let key = config.iftttKey.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-            await post("https://maker.ifttt.com/trigger/\(event)/with/key/\(key)",
-                       json: ["value1": title, "value2": body], log: log)
+            requests += [request("https://maker.ifttt.com/trigger/\(event)/with/key/\(key)",
+                                 json: ["value1": title, "value2": body])].compactMap { $0 }
         }
         if config.ntfyEnabled, !config.ntfyURL.isEmpty, let url = URL(string: config.ntfyURL) {
             var req = URLRequest(url: url, timeoutInterval: 20)
             req.httpMethod = "POST"
             req.setValue(headerSafe(title), forHTTPHeaderField: "Title")
             req.httpBody = Data(body.utf8)
-            await perform(req, log: log)
+            requests.append(req)
         }
         if config.webhookEnabled, !config.webhookURL.isEmpty {
             var payload: [String: Any] = ["title": title, "body": body, "message": "\(title): \(body)"]
@@ -64,13 +67,25 @@ enum Notifier {
                 payload["job"] = NotificationTemplate.values(for: job)
                     .merging(["disctype": job.discType.rawValue, "state": job.status.rawValue]) { $1 }
             }
-            await post(config.webhookURL, json: payload, log: log)
+            requests += [request(config.webhookURL, json: payload)].compactMap { $0 }
         }
         let appriseURLs = config.appriseURLs.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
-        if config.appriseEnabled, !appriseURLs.isEmpty, let apprise = Tools.apprise {
-            // Apprise URLs carry the services' tokens; the job log (also served by the web interface) must not.
-            _ = try? await ProcessRunner().run(apprise, ["-t", title, "-b", body] + appriseURLs, log: log,
-                                               redacting: Set(appriseURLs))
+        let apprise = config.appriseEnabled && !appriseURLs.isEmpty ? Tools.apprise : nil
+
+        await withTaskGroup(of: Void.self) { group in
+            for req in requests { group.addTask { await perform(req, log: log) } }
+            if let apprise {
+                group.addTask {
+                    // Apprise URLs carry the services' tokens; the job log (also served by the web interface) must
+                    // not. Apprise has no time limit of its own for every service, so it gets one here.
+                    do {
+                        try await ProcessRunner().run(apprise, ["-t", title, "-b", body] + appriseURLs, log: log,
+                                                      redacting: Set(appriseURLs), timeout: 60)
+                    } catch {
+                        log?.write("Notification with Apprise failed: \(error.localizedDescription)")
+                    }
+                }
+            }
         }
     }
 
@@ -81,9 +96,9 @@ enum Notifier {
         return "=?UTF-8?B?\(Data(oneLine.utf8).base64EncodedString())?="
     }
 
-    private static func post(_ urlString: String, form: [String: String]? = nil, json: [String: Any]? = nil,
-                             headers: [String: String] = [:], log: JobLogger?) async {
-        guard let url = URL(string: urlString) else { return }
+    private static func request(_ urlString: String, form: [String: String]? = nil, json: [String: Any]? = nil,
+                                headers: [String: String] = [:]) -> URLRequest? {
+        guard let url = URL(string: urlString) else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
@@ -94,7 +109,7 @@ enum Notifier {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: json)
         }
-        await perform(req, log: log)
+        return req
     }
 
     /// application/x-www-form-urlencoded body; only unreserved characters stay unescaped.

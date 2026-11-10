@@ -70,8 +70,8 @@ enum CoverArt {
         }
         return sorted.compactMap { r in
             guard let art = r["artworkUrl100"] as? String,
-                  let full = URL(string: appleMusicArtwork(art, size: appleMusicSize)),
-                  let thumb = URL(string: appleMusicArtwork(art, size: 600)) else { return nil }
+                  let full = httpsURL(appleMusicArtwork(art, size: appleMusicSize)),
+                  let thumb = httpsURL(appleMusicArtwork(art, size: 600)) else { return nil }
             let name = r["collectionName"] as? String ?? album
             let tracks = r["trackCount"] as? Int
             return CoverCandidate(source: "Apple Music", imageURL: full, thumbnailURL: thumb,
@@ -244,17 +244,43 @@ enum CoverArt {
 
     // MARK: Networking
 
-    private static func httpsURL(_ s: String) -> URL? {
-        URL(string: s.replacingOccurrences(of: "http://", with: "https://"))
+    /// Image addresses come from the services' answers. Only HTTPS is followed: URLSession would also load
+    /// `file:` and other schemes.
+    static func httpsURL(_ s: String) -> URL? {
+        guard let url = URL(string: s.replacingOccurrences(of: "http://", with: "https://")),
+              url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return url
     }
 
+    /// Far above any cover (3000 × 3000 px PNGs stay below 30 MB); stops a wrong or hostile address from filling
+    /// the memory.
+    static let maxImageBytes = 64 * 1024 * 1024
+
     static func fetch(_ url: URL, timeout: TimeInterval = 20) async throws -> Data {
+        guard url.scheme?.lowercased() == "https" else { throw MetadataError.badResponse("not an HTTPS address") }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue(Metadata.userAgent, forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (bytes, response) = try await URLSession.shared.bytes(for: req)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw MetadataError.badResponse("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
         }
+        guard response.expectedContentLength <= Int64(maxImageBytes) else {
+            throw MetadataError.badResponse("image too large")
+        }
+        var data = Data()
+        if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
+        // The announced length can be missing or wrong, so the received bytes are counted as well.
+        var buffer = [UInt8]()
+        buffer.reserveCapacity(64 * 1024)
+        for try await byte in bytes {
+            buffer.append(byte)
+            if buffer.count == 64 * 1024 {
+                data.append(contentsOf: buffer)
+                buffer.removeAll(keepingCapacity: true)
+                guard data.count <= maxImageBytes else { throw MetadataError.badResponse("image too large") }
+            }
+        }
+        data.append(contentsOf: buffer)
         return data
     }
 }

@@ -646,7 +646,8 @@ final class JobManager: ObservableObject {
                 let after = (try? FileManager.default.contentsOfDirectory(atPath: rawDir.path)) ?? []
                 let produced = after.filter { !before.contains($0) && $0.hasSuffix(".mkv") }.sorted()
                 let file = produced.first.map { rawDir.appendingPathComponent($0) }
-                    ?? rawDir.appendingPathComponent(title.outputFile)
+                    // The name comes from the disc via MakeMKV; only its last component may be used.
+                    ?? rawDir.appendingPathComponent((title.outputFile as NSString).lastPathComponent)
                 guard FileManager.default.fileExists(atPath: file.path) else {
                     throw RipError.failed("MakeMKV did not produce a file for title \(title.id)")
                 }
@@ -895,9 +896,25 @@ final class JobManager: ObservableObject {
                 }
                 moves.append((track, temp, new, tags))
             }
-            for move in moves {
-                try? FileManager.default.removeItem(at: move.new)
-                try FileManager.default.moveItem(at: move.temp, to: move.new)
+            // Every file of this job is parked under its temporary name now, so a file that still has one of the
+            // new names belongs to something else and is never overwritten.
+            var moveError: Error?
+            for i in moves.indices {
+                var target = moves[i].new
+                var n = 2
+                while FileManager.default.fileExists(atPath: target.path) {
+                    let base = moves[i].new.deletingPathExtension().lastPathComponent
+                    target = newFolder.appendingPathComponent("\(base) \(n).\(moves[i].new.pathExtension)")
+                    n += 1
+                }
+                do {
+                    try FileManager.default.moveItem(at: moves[i].temp, to: target)
+                    moves[i].new = target
+                } catch {
+                    // The file stays under its temporary name; the job records that, so it is not lost.
+                    moves[i].new = moves[i].temp
+                    moveError = moveError ?? error
+                }
             }
             // The files now live in the new folder, so the job must point there even if tagging fails below.
             update(id) { j in
@@ -906,6 +923,7 @@ final class JobManager: ObservableObject {
                     if let i = j.titles.firstIndex(where: { $0.id == move.track.id }) { j.titles[i].outputFile = move.new.lastPathComponent }
                 }
             }
+            if let moveError { throw moveError }
             for move in moves {
                 try await AudioRipper.writeTags(move.tags, to: move.new, config: config, runner: runner, log: log)
             }

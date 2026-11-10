@@ -15,6 +15,7 @@ final class ProcessRunner: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
     private var _cancelled = false
+    private var _timedOut = false
     /// Read from other threads (e.g. the raw disc copy loop), so always under the lock.
     var cancelled: Bool { lock.withLock { _cancelled } }
 
@@ -31,9 +32,11 @@ final class ProcessRunner: @unchecked Sendable {
     }
 
     /// `redacting` lists arguments (API keys, notification URLs with tokens …) that are masked in the logged command.
+    /// `timeout` stops a tool that must not hold up the job (a notification service that never answers).
     @discardableResult
     func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:], log: JobLogger? = nil,
-             redacting secrets: Set<String> = [], onLine: ((String) -> Void)? = nil) async throws -> String {
+             redacting secrets: Set<String> = [], timeout: TimeInterval? = nil,
+             onLine: ((String) -> Void)? = nil) async throws -> String {
         if cancelled { throw CancellationError() }
         log?.write("$ \(executable) \(Self.loggedArguments(arguments, redacting: secrets))")
 
@@ -72,8 +75,15 @@ final class ProcessRunner: @unchecked Sendable {
                     cont.resume(throwing: error)
                     return
                 }
-                // cancel() skips a process that was not running yet.
-                if cancelled { p.interrupt() }
+                // cancel() skips a process that was not running yet; calling it again also arms the force-kill.
+                if self.cancelled { self.cancel() }
+                if let timeout {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                        guard p.isRunning else { return }
+                        self.lock.withLock { self._timedOut = true }
+                        self.cancel()
+                    }
+                }
                 finished.enter()
                 // A GCD thread, not a task: the blocking read lasts as long as the tool runs (hours for an encode)
                 // and must not hold one of the few threads of Swift's cooperative pool.
@@ -89,6 +99,10 @@ final class ProcessRunner: @unchecked Sendable {
         try? pipe.fileHandleForReading.close()
         collector.flush()
 
+        if let timeout, lock.withLock({ _timedOut }) {
+            throw ProcessError(command: executable, status: p.terminationStatus,
+                               tail: "no answer within \(Int(timeout)) seconds")
+        }
         if cancelled || Task.isCancelled { throw CancellationError() }
         guard p.terminationStatus == 0 else {
             throw ProcessError(command: executable, status: p.terminationStatus,
@@ -150,11 +164,15 @@ private final class OutputCollector: @unchecked Sendable {
         if lastLines.count > 20 { lastLines.removeFirst() }
         // Progress lines arrive many times per second during long encodes; keep them out of memory and logs.
         if !Self.isProgressNoise(trimmed) {
-            output += trimmed + "\n"
+            // The log file keeps everything; the returned text is capped so a tool that prints without end
+            // cannot use up the memory.
+            if output.utf8.count < Self.maxOutputBytes { output += trimmed + "\n" }
             log?.write(trimmed)
         }
         onLine?(trimmed)
     }
+
+    static let maxOutputBytes = 32 * 1024 * 1024
 
     /// Progress lines would flood the job log, so they are only passed to the callback.
     static func isProgressNoise(_ line: String) -> Bool {

@@ -317,7 +317,8 @@ enum MP4Tag {
                     for _ in 0..<count {
                         if wide {
                             let value = Int(be32(moov, pos)) << 32 | be32(moov, pos + 4)
-                            if value > after { put64(&moov, pos, value + delta) }
+                            // Wrapping add: an absurd offset in a damaged file must not end the app.
+                            if value > after { put64(&moov, pos, value &+ delta) }
                             pos += 8
                         } else {
                             let value = be32(moov, pos)

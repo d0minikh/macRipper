@@ -59,6 +59,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in
                 self?.manager.cancelAll()
                 self?.manager.saveNow()
+                self?.configStore.flush()
             }
             .store(in: &cancellables)
         monitor.start()

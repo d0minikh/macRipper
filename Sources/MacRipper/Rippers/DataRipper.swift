@@ -26,9 +26,15 @@ struct DataRipper {
         guard let mountPoint else { throw RipError.noMount }
         let base = output.deletingPathExtension()
         try? FileManager.default.removeItem(at: output)
-        try await runner.run("/usr/bin/hdiutil", ["makehybrid", "-puppetstrings", "-iso", "-joliet", "-udf",
-                                                  "-o", base.path, mountPoint], log: log) { line in
-            if line.hasPrefix("PERCENT:"), let p = Double(line.dropFirst(8)), p >= 0 { onProgress(p / 100) }
+        do {
+            try await runner.run("/usr/bin/hdiutil", ["makehybrid", "-puppetstrings", "-iso", "-joliet", "-udf",
+                                                      "-o", base.path, mountPoint], log: log) { line in
+                if line.hasPrefix("PERCENT:"), let p = Double(line.dropFirst(8)), p >= 0 { onProgress(p / 100) }
+            }
+        } catch {
+            // A half-written image looks like a finished one in the Finder.
+            try? FileManager.default.removeItem(at: output)
+            throw error
         }
     }
 
@@ -36,10 +42,12 @@ struct DataRipper {
     private func rawCopy(_ raw: String, size: Int64, to output: URL, runner: ProcessRunner, log: JobLogger?,
                          onProgress: @escaping @Sendable (Double) -> Void) async throws {
         log?.write("Copying \(raw) → \(output.path) (\(size.formatted(.byteCount(style: .file))))")
-        try await Task.detached(priority: .utility) {
+        let copy = Task.detached(priority: .utility) {
             guard let input = FileHandle(forReadingAtPath: raw) else { throw RipError.failed("Cannot open \(raw)") }
             defer { try? input.close() }
-            FileManager.default.createFile(atPath: output.path, contents: nil)
+            guard FileManager.default.createFile(atPath: output.path, contents: nil) else {
+                throw RipError.failed("Cannot create \(output.path)")
+            }
             let out = try FileHandle(forWritingTo: output)
             defer { try? out.close() }
             let chunk = 2048 * 512
@@ -56,6 +64,13 @@ struct DataRipper {
                     onProgress(Double(copied) / Double(size))
                 }
             }
-        }.value
+        }
+        do {
+            try await copy.value
+        } catch {
+            // A half-written image looks like a finished one in the Finder.
+            try? FileManager.default.removeItem(at: output)
+            throw error
+        }
     }
 }

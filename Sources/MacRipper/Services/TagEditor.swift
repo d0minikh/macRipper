@@ -413,6 +413,11 @@ final class TagEditor: ObservableObject {
         var renamed: [UUID: URL] = [:]
         // One update for all files, also when a rename fails halfway.
         defer { if !renamed.isEmpty { updateTracks(renamed.keys) { $0.url = renamed[$0.id] ?? $0.url } } }
+        // A file that cannot go back to its old name stays under the temporary one; the editor must then point
+        // there, or it would lose the file.
+        func restore(_ move: (id: UUID, temp: URL, final: URL, original: URL)) {
+            do { try fm.moveItem(at: move.temp, to: move.original) } catch { renamed[move.id] = move.temp }
+        }
         do {
             for item in plan where item.changes {
                 guard let track = tracks[item.id] else { continue }
@@ -422,7 +427,7 @@ final class TagEditor: ObservableObject {
                 moved.append((item.id, temp, folder.appendingPathComponent(item.newName), track.url))
             }
         } catch {
-            for move in moved { try? fm.moveItem(at: move.temp, to: move.original) }
+            for move in moved { restore(move) }
             throw error
         }
         for (index, move) in moved.enumerated() {
@@ -431,7 +436,7 @@ final class TagEditor: ObservableObject {
                 renamed[move.id] = move.final
             } catch {
                 // Files already renamed keep their new names; the rest go back to their old ones.
-                for rest in moved[index...] { try? fm.moveItem(at: rest.temp, to: rest.original) }
+                for rest in moved[index...] { restore(rest) }
                 throw error
             }
         }

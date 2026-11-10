@@ -249,7 +249,13 @@ enum ID3Tag {
             try handle.seek(toOffset: size - 128)
             if try handle.read(upToCount: 3) == Data("TAG".utf8) { audioEnd = size - 128 }
         }
-        var parts: [FileWriting.Part] = [.data(tag(kept + frames(for: tags))), .original(audioStart..<audioEnd)]
+        let all = kept + frames(for: tags)
+        // ID3v2.4 sizes have 28 bits; anything larger would be written with a wrong size and ruin the tag.
+        guard all.allSatisfy({ $0.body.count <= maxSize }),
+              all.reduce(0, { $0 + 10 + $1.body.count }) + 2048 <= maxSize else {
+            throw RipError.failed("The tags of \(url.lastPathComponent) are too large for ID3 (256 MB)")
+        }
+        var parts: [FileWriting.Part] = [.data(tag(all)), .original(audioStart..<audioEnd)]
         if audioEnd < size { parts.append(.data(id3v1(tags))) }
         try FileWriting.replace(url, with: parts)
     }
@@ -281,6 +287,9 @@ enum ID3Tag {
     static func syncsafe(_ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> Int {
         Int(a & 0x7F) << 21 | Int(b & 0x7F) << 14 | Int(c & 0x7F) << 7 | Int(d & 0x7F)
     }
+
+    /// Largest size a syncsafe integer can hold.
+    static let maxSize = (1 << 28) - 1
 
     static func syncsafeBytes(_ v: Int) -> Data {
         Data([UInt8(v >> 21 & 0x7F), UInt8(v >> 14 & 0x7F), UInt8(v >> 7 & 0x7F), UInt8(v & 0x7F)])
