@@ -116,7 +116,7 @@ enum NotificationTemplate {
         let values = values(for: job)
         let title = render(config[keyPath: event.titleKeyPath], values: values)
         let body = render(config[keyPath: event.bodyKeyPath], values: values)
-        return (title.isEmpty ? "MacRipper" : title, body)
+        return (title.isEmpty ? "macRipper" : title, body)
     }
 
     /// Example job used for the settings preview and test notifications.
@@ -131,7 +131,7 @@ enum NotificationTemplate {
         job.videoKind = .movie
         job.imdbID = "tt1375666"
         job.status = .success
-        job.outputPath = (AppConfig.expand("~/Movies/MacRipper/completed/movies/Inception (2010)").path)
+        job.outputPath = (AppConfig.expand("~/Movies/macRipper/completed/movies/Inception (2010)").path)
         job.titles = [DiscTitle(id: 0, name: "Inception", durationSeconds: 8_880, isMainFeature: true)]
         return job
     }

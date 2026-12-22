@@ -16,9 +16,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "4D52A1000000000000000020"
-               BuildableName = "MacRipper.app"
+               BuildableName = "macRipper.app"
                BlueprintName = "MacRipper"
-               ReferencedContainer = "container:MacRipper.xcodeproj">
+               ReferencedContainer = "container:macRipper.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -38,7 +38,7 @@
                BlueprintIdentifier = "4D52A1000000000000000021"
                BuildableName = "MacRipperTests.xctest"
                BlueprintName = "MacRipperTests"
-               ReferencedContainer = "container:MacRipper.xcodeproj">
+               ReferencedContainer = "container:macRipper.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -58,9 +58,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "4D52A1000000000000000020"
-            BuildableName = "MacRipper.app"
+            BuildableName = "macRipper.app"
             BlueprintName = "MacRipper"
-            ReferencedContainer = "container:MacRipper.xcodeproj">
+            ReferencedContainer = "container:macRipper.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <EnvironmentVariables>
@@ -97,9 +97,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "4D52A1000000000000000020"
-            BuildableName = "MacRipper.app"
+            BuildableName = "macRipper.app"
             BlueprintName = "MacRipper"
-            ReferencedContainer = "container:MacRipper.xcodeproj">
+            ReferencedContainer = "container:macRipper.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

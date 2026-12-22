@@ -118,5 +118,14 @@ struct MacRipperCommands: Commands {
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(showLog == nil)
         }
+        // The app has no help book; the standard item would only say that help is not available.
+        CommandGroup(replacing: .help) {
+            Link("macRipper Help", destination: Self.website.appendingPathComponent("blob/main/README.md"))
+            Link("Release Notes", destination: Self.website.appendingPathComponent("releases"))
+            Divider()
+            Link("Report a Problem…", destination: Self.website.appendingPathComponent("issues"))
+        }
     }
+
+    private static let website = URL(string: "https://github.com/d0minikh/macRipper")!
 }

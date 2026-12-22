@@ -279,7 +279,7 @@ private enum DiskEjector {
         init(_ continuation: CheckedContinuation<String?, Never>) { self.continuation = continuation }
     }
 
-    private static let queue = DispatchQueue(label: "MacRipper.eject")
+    private static let queue = DispatchQueue(label: "macRipper.eject")
 
     static func eject(bsdName: String, force: Bool) async -> Result {
         guard let session = DASessionCreate(kCFAllocatorDefault) else { return .failed("No DiskArbitration session") }

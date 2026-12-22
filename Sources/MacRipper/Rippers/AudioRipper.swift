@@ -46,7 +46,7 @@ struct AudioTags: Equatable {
     /// Vorbis comment fields (FLAC), in Picard's naming.
     var vorbisFields: [(String, String)] { vorbisFieldsIncludingEmpty.filter { !$0.1.isEmpty } }
 
-    /// Every Vorbis field MacRipper manages, empty ones included, so a rewrite can clear them.
+    /// Every Vorbis field macRipper manages, empty ones included, so a rewrite can clear them.
     var vorbisFieldsIncludingEmpty: [(String, String)] {
         [
             ("TITLE", title), ("ARTIST", artist), ("ALBUM", album), ("ALBUMARTIST", albumArtist),
@@ -154,7 +154,7 @@ struct AudioRipper {
     }
 
     /// Writes (or rewrites) all tags and the cover of an existing file.
-    /// `preservingOtherTags` keeps tags MacRipper does not manage (lyrics, ReplayGain …); `keepExistingCover` keeps
+    /// `preservingOtherTags` keeps tags macRipper does not manage (lyrics, ReplayGain …); `keepExistingCover` keeps
     /// the embedded cover when `tags.cover` is nil instead of removing it.
     static func writeTags(_ tags: AudioTags, to file: URL, config: AppConfig, runner: ProcessRunner,
                           log: JobLogger?, preservingOtherTags: Bool = false, keepExistingCover: Bool = false) async throws {
@@ -172,7 +172,7 @@ struct AudioRipper {
 
 /// Writes a Vorbis comment and a front cover picture block into a FLAC file.
 enum FLACTagger {
-    /// Field names MacRipper manages, including the aliases other taggers use for them. When other tags are
+    /// Field names macRipper manages, including the aliases other taggers use for them. When other tags are
     /// preserved, these are replaced and everything else is kept.
     static let managedFields: Set<String> = Set(AudioTags().vorbisFieldsIncludingEmpty.map(\.0))
         .union(["ALBUM ARTIST", "ORIGINALYEAR", "YEAR", "DESCRIPTION", "ORGANIZATION", "PUBLISHER"])
@@ -191,7 +191,7 @@ enum FLACTagger {
         var pos: UInt64 = 4
         var blocks: [(type: UInt8, body: Data)] = []
         var keptFields: [String] = []
-        var vendor = "MacRipper"
+        var vendor = "macRipper"
         var last = false
         while !last, pos + 4 <= size {
             guard let header = try handle.read(upToCount: 4), header.count == 4 else { break }
@@ -252,7 +252,7 @@ enum FLACTagger {
         Data([UInt8(v >> 24 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)])
     }
 
-    static func vorbisComment(_ t: AudioTags, vendor: String = "MacRipper", extraFields: [String] = []) -> Data {
+    static func vorbisComment(_ t: AudioTags, vendor: String = "macRipper", extraFields: [String] = []) -> Data {
         let vendor = Data(vendor.utf8)
         let fields = t.vorbisFields.map { Data("\($0.0)=\($0.1)".utf8) } + extraFields.map { Data($0.utf8) }
         var d = le32(vendor.count) + vendor + le32(fields.count)

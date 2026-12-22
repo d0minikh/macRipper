@@ -328,7 +328,7 @@ final class TagEditor: ObservableObject {
 
     // MARK: Saving
 
-    /// Writes the changed tags (and cover) into the files. Tags MacRipper does not manage, such as lyrics or
+    /// Writes the changed tags (and cover) into the files. Tags macRipper does not manage, such as lyrics or
     /// ReplayGain, stay in the files. Afterwards every file is read again, so the editor shows what was written.
     func save(_ ids: some Sequence<UUID>) async {
         let targets = ids.compactMap { tracks[$0] }.filter { $0.isModified && !saving.contains($0.id) }

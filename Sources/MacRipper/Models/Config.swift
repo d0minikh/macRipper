@@ -4,13 +4,16 @@ enum AppPaths {
     /// Test runs and launches with the MACRIPPER_* debug hooks (sample jobs, clearing the history …) keep their own
     /// data, so they never touch the real job history or settings. Normal launches, Xcode's Debug runs included,
     /// share the real data.
-    static let isolated: Bool = {
-        let info = ProcessInfo.processInfo
-        if info.processName != "MacRipper" { return true }    // xctest, swiftpm-testing-helper
-        return info.environment.keys.contains { $0.hasPrefix("XCTest") || $0.hasPrefix("MACRIPPER_") }
-    }()
+    static let isolated = isIsolated(processName: ProcessInfo.processInfo.processName,
+                                     environment: ProcessInfo.processInfo.environment)
 
-    static let folderName = isolated ? "MacRipper-Debug" : "MacRipper"
+    static func isIsolated(processName: String, environment: [String: String]) -> Bool {
+        // Anything else is a test runner: xctest, swiftpm-testing-helper.
+        if processName.caseInsensitiveCompare("macRipper") != .orderedSame { return true }
+        return environment.keys.contains { $0.hasPrefix("XCTest") || $0.hasPrefix("MACRIPPER_") }
+    }
+
+    static let folderName = isolated ? "macRipper-Debug" : "macRipper"
 
     static let support: URL = privateFolder(
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -23,9 +26,21 @@ enum AppPaths {
     /// are tightened as well; `createDirectory` leaves an existing folder as it is.
     private static func privateFolder(_ url: URL) -> URL {
         let fm = FileManager.default
+        adoptSpelling(url)
         try? fm.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         return url
+    }
+
+    /// Up to 1.0.0 Beta 5 the app and its folders were spelled "MacRipper". Renames such a folder to today's `url`; on a
+    /// case-sensitive volume the app would start without its settings and history otherwise.
+    static func adoptSpelling(_ url: URL) {
+        let parent = url.deletingLastPathComponent()
+        let name = url.lastPathComponent
+        let old = name.replacingOccurrences(of: "macRipper", with: "MacRipper")
+        let present = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        guard old != name, present.contains(old), !present.contains(name) else { return }
+        rename(parent.appendingPathComponent(old).path, url.path)
     }
 
     static var configFile: URL { support.appendingPathComponent("config.json") }
@@ -122,11 +137,11 @@ struct AppConfig: Codable, Equatable {
     var autoEject = true                       // AUTO_EJECT
     var ejectOnFailure = true
     var maxConcurrentTranscodes = 1            // MAX_CONCURRENT_TRANSCODES
-    var rawPath = "~/Movies/MacRipper/raw"     // RAW_PATH
-    var transcodePath = "~/Movies/MacRipper/transcode" // TRANSCODE_PATH
-    var completedPath = "~/Movies/MacRipper/completed" // COMPLETED_PATH
-    var musicPath = "~/Music/MacRipper"
-    var dataPath = "~/Documents/MacRipper/ISO"
+    var rawPath = "~/Movies/macRipper/raw"     // RAW_PATH
+    var transcodePath = "~/Movies/macRipper/transcode" // TRANSCODE_PATH
+    var completedPath = "~/Movies/macRipper/completed" // COMPLETED_PATH
+    var musicPath = "~/Music/macRipper"
+    var dataPath = "~/Documents/macRipper/ISO"
     var postJobScript = ""                     // BASH_SCRIPT
     var webServerEnabled = false               // ARM web UI
     var webServerPort = 8080
@@ -171,7 +186,7 @@ struct AppConfig: Codable, Equatable {
     var audioWaitWhenUnknown = true           // do not rip unknown CDs before the user identified them
 
     // Analog recording
-    var analogRecordingsPath = "~/Music/MacRipper Recordings"
+    var analogRecordingsPath = "~/Music/macRipper Recordings"
     var analogDeviceUID = ""                  // empty = the first interface
     var analogChannels = [0, 1]               // zero-based inputs of the interface
     var analogSampleRate: Double = 96_000
@@ -188,11 +203,11 @@ struct AppConfig: Codable, Equatable {
     var notifyOnFinish = true                  // NOTIFY_TRANSCODE
     var notifyOnFailure = true
     var notifyLocal = true
-    var templateRipStartedTitle = "MacRipper: Rip started"
+    var templateRipStartedTitle = "macRipper: Rip started"
     var templateRipStartedBody = "{type}: {title}"
-    var templateFinishedTitle = "MacRipper: {title} is ready"
+    var templateFinishedTitle = "macRipper: {title} is ready"
     var templateFinishedBody = "{type} finished in {duration}."
-    var templateFailedTitle = "MacRipper: Rip failed"
+    var templateFailedTitle = "macRipper: Rip failed"
     var templateFailedBody = "{title}: {error}"
     var pushoverEnabled = true
     var pushoverPriority = 0                   // -2 (lowest) … 1 (high)
@@ -241,7 +256,17 @@ struct AppConfig: Codable, Equatable {
         let merged = defaults.merging(stored) { _, new in new }
         var config = try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: merged))
         config.migrateFFmpegArguments(stored)
+        config.migrateAppName()
         return config
+    }
+
+    /// Up to 1.0.0 Beta 5 the notification titles spelled the app "MacRipper". Titles the user changed stay as they are.
+    private mutating func migrateAppName() {
+        let defaults = AppConfig()
+        for title in [\AppConfig.templateRipStartedTitle, \.templateFinishedTitle, \.templateFailedTitle]
+        where self[keyPath: title] == defaults[keyPath: title].replacingOccurrences(of: "macRipper", with: "MacRipper") {
+            self[keyPath: title] = defaults[keyPath: title]
+        }
     }
 
     /// Up to 1.0.0 Beta 3 FFmpeg had a single argument field. Changed arguments become a custom preset.

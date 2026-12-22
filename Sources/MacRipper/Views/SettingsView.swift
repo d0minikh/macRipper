@@ -64,8 +64,8 @@ private struct KeychainNotice: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text(problem == .reading
-                         ? "MacRipper could not read its keys and tokens from the Keychain. What you enter now is only kept until you quit."
-                         : "MacRipper could not save its keys and tokens in the Keychain.")
+                         ? "macRipper could not read its keys and tokens from the Keychain. What you enter now is only kept until you quit."
+                         : "macRipper could not save its keys and tokens in the Keychain.")
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Try Again") {
@@ -108,13 +108,13 @@ private struct GeneralSettings: View {
                 Picker("Look", selection: $store.config.appearance) {
                     ForEach(AppAppearance.allCases) { Text($0.label).tag($0) }
                 }
-                Picker("Show MacRipper in", selection: $store.config.iconPlacement) {
+                Picker("Show macRipper in", selection: $store.config.iconPlacement) {
                     ForEach(IconPlacement.allCases) { Text($0.label).tag($0) }
                 }
             } header: {
                 Text("Appearance")
             } footer: {
-                Text("Without the Dock icon, open MacRipper’s window and settings from the menu bar.")
+                Text("Without the Dock icon, open macRipper’s window and settings from the menu bar.")
                     .foregroundStyle(.secondary)
             }
             Section("Workflow") {

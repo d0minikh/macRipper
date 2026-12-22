@@ -8,7 +8,7 @@ struct ToolsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("MacRipper drives external programs. Missing tools can be installed and updated here; paths can be overridden in Settings.")
+                Text("macRipper drives external programs. Missing tools can be installed and updated here; paths can be overridden in Settings.")
                     .foregroundStyle(.secondary)
 
                 if tools.brewPath == nil { homebrewMissing }

@@ -191,7 +191,7 @@ import Testing
         tags.cover = Self.cover((255, 0, 0))
         try FLACTagger.write(tags, to: flac)
 
-        // Fields from other taggers: written by hand next to MacRipper's.
+        // Fields from other taggers: written by hand next to macRipper's.
         var withExtra = tags
         withExtra.cover = nil
         try FLACTagger.write(withExtra, to: flac, preservingOtherTags: true, keepExistingCover: true)
@@ -281,7 +281,7 @@ import Testing
         tags.musicBrainzReleaseID = "rel-1"
         tags.catalogNumber = "CAT 1"
         tags.cover = Self.cover((0, 255, 0))
-        // Encode once like the ripper does, plus a tag MacRipper does not know.
+        // Encode once like the ripper does, plus a tag macRipper does not know.
         try Self.run(Self.ffmpeg!, ["-y", "-loglevel", "error", "-i", wav.path, "-c:a", "libmp3lame",
                                     "-metadata", "REPLAYGAIN_TRACK_GAIN=-3 dB", mp3.path])
         var config = AppConfig()

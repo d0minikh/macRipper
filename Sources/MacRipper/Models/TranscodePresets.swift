@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where MacRipper shows its icon. At least one of the two stays visible so the app remains reachable.
+/// Where macRipper shows its icon. At least one of the two stays visible so the app remains reachable.
 enum IconPlacement: String, CaseIterable, Identifiable {
     case dock, menuBar, both
     var id: String { rawValue }

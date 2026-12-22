@@ -48,19 +48,10 @@ enum CoverArt {
     /// Apple Music artwork is available up to 3000 × 3000 px through the public iTunes Search API.
     static func appleMusic(artist: String, album: String, trackCount: Int) async -> [CoverCandidate] {
         guard !album.isEmpty else { return [] }
-        var results: [[String: Any]] = []
         let region = Locale.current.region?.identifier.lowercased() ?? "us"
-        for country in Array(Set([region, "us"])) {
-            var c = URLComponents(string: "https://itunes.apple.com/search")!
-            c.queryItems = [URLQueryItem(name: "term", value: "\(artist) \(album)"),
-                            URLQueryItem(name: "entity", value: "album"),
-                            URLQueryItem(name: "limit", value: "25"),
-                            URLQueryItem(name: "country", value: country)]
-            guard let url = c.url, let data = try? await fetch(url),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-            results += json["results"] as? [[String: Any]] ?? []
-        }
-        let matches = results.filter { r in
+        async let local = searchAppleMusic("\(artist) \(album)", country: region)
+        async let american = region == "us" ? [] : searchAppleMusic("\(artist) \(album)", country: "us")
+        let matches = await (local + american).filter { r in
             matches(artist: r["artistName"] as? String ?? "", wanted: artist)
                 && matches(album: r["collectionName"] as? String ?? "", wanted: album)
         }
@@ -78,6 +69,16 @@ enum CoverArt {
                                   caption: tracks.map { "\(name) · \($0) tracks" } ?? name,
                                   expectedSize: appleMusicSize)
         }
+    }
+
+    /// The timeout is short because a rip waits for the cover: a firewall can hold requests back without refusing them.
+    private static func searchAppleMusic(_ term: String, country: String) async -> [[String: Any]] {
+        var c = URLComponents(string: "https://itunes.apple.com/search")!
+        c.queryItems = [URLQueryItem(name: "term", value: term), URLQueryItem(name: "entity", value: "album"),
+                        URLQueryItem(name: "limit", value: "25"), URLQueryItem(name: "country", value: country)]
+        guard let url = c.url, let data = try? await fetch(url, timeout: 10),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        return json["results"] as? [[String: Any]] ?? []
     }
 
     /// `…/100x100bb.jpg` → `…/3000x3000bb.jpg`
@@ -223,7 +224,7 @@ enum CoverArt {
         return target
     }
 
-    /// After an album moved to another folder: removes the cover file MacRipper saved in the old one and takes a cover
+    /// After an album moved to another folder: removes the cover file macRipper saved in the old one and takes a cover
     /// the user put there along. Nothing happens while other files are left in the old folder, as they belong together.
     static func moveFiles(named name: String, from old: URL, to new: URL, saved: String?) {
         let fm = FileManager.default

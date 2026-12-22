@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let studio = Self.studio, studio.isRecording {
             let alert = NSAlert()
             alert.messageText = "Stop recording and quit?"
-            alert.informativeText = "MacRipper is recording. What was recorded so far is saved and can be edited the next time you open MacRipper."
+            alert.informativeText = "macRipper is recording. What was recorded so far is saved and can be edited the next time you open macRipper."
             alert.addButton(withTitle: "Stop and Quit")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
@@ -135,7 +135,7 @@ struct MacRipperApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        Window("MacRipper", id: "main") {
+        Window("macRipper", id: "main") {
             ContentView()
                 .environmentObject(model.manager)
                 .environmentObject(model.configStore)

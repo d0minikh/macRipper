@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-/// Installs and updates the external tools MacRipper depends on: Homebrew formulae
+/// Installs and updates the external tools macRipper depends on: Homebrew formulae
 /// (HandBrakeCLI, ffmpeg, apprise) and MakeMKV straight from makemkv.com.
 @MainActor
 final class ToolManager: ObservableObject {
@@ -16,7 +16,7 @@ final class ToolManager: ObservableObject {
         let name: String
         let purpose: String
         let source: Source
-        /// MacRipper works without it; only some options need it.
+        /// macRipper works without it; only some options need it.
         var optional = false
         var path: String?
         var installedVersion: String?
@@ -140,7 +140,11 @@ final class ToolManager: ObservableObject {
         // .../MakeMKV.app/Contents/MacOS/makemkvcon → .../MakeMKV.app
         let app = URL(fileURLWithPath: executable).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        guard let version = Bundle(url: app)?.infoDictionary?["CFBundleShortVersionString"] as? String else { return nil }
+        // Not through Bundle, which remembers an app's Info.plist until macRipper quits: after an update it would still
+        // report the old version, and the update would be offered again.
+        guard let data = try? Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let version = info["CFBundleShortVersionString"] as? String else { return nil }
         return version.hasPrefix("v") ? String(version.dropFirst()) : version
     }
 
@@ -161,10 +165,19 @@ final class ToolManager: ObservableObject {
         return versions.max { compareVersions($0, $1) == .orderedAscending }
     }
 
+    /// The SHA-256 of the disk image, from the checksum file on makemkv.com. Its signature is what makes it trustworthy:
+    /// whoever could replace the download on the server could replace a plain checksum as well.
     nonisolated static func publishedMakeMKVHash(version: String) async throws -> String {
         let url = URL(string: "https://www.makemkv.com/download/makemkv-sha-\(version).txt")!
         let data = try await fetch(url)
-        guard let hash = parseHashFile(String(decoding: data, as: UTF8.self), file: "makemkv_v\(version)_osx.dmg") else {
+        let text: String
+        do {
+            text = try await SignedText.verify(String(decoding: data, as: UTF8.self), key: .makeMKV)
+        } catch let error as SignedText.Failure {
+            throw RipError.failed("The checksum file of MakeMKV \(version) is not signed by MakeMKV – not installing. "
+                                  + error.localizedDescription)
+        }
+        guard let hash = parseHashFile(text, file: "makemkv_v\(version)_osx.dmg") else {
             throw RipError.failed("No published checksum found for MakeMKV \(version) – not installing")
         }
         return hash
@@ -181,7 +194,7 @@ final class ToolManager: ObservableObject {
         return data
     }
 
-    /// Finds `<sha256>  <file>` in MakeMKV's (PGP clear-signed) hash file.
+    /// Finds `<sha256>  <file>` in the signed text of MakeMKV's checksum file.
     nonisolated static func parseHashFile(_ text: String, file: String) -> String? {
         for line in text.split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: " ", omittingEmptySubsequences: true)
@@ -294,6 +307,11 @@ final class ToolManager: ObservableObject {
         let latest = try await Self.latestMakeMKV()
         append("Latest MakeMKV: \(latest.version) (\(latest.url.absoluteString))")
 
+        // First, so nothing is downloaded that could not be verified afterwards.
+        activity = "Checking MakeMKV’s signature…"
+        let expected = try await Self.publishedMakeMKVHash(version: latest.version)
+        append("Checksum file signed by MakeMKV (key \(SignedText.Key.makeMKV.fingerprint))")
+
         activity = "Downloading MakeMKV \(latest.version)…"
         let dmg = try await Downloader.download(latest.url) { [weak self] fraction in
             Task { @MainActor in self?.progress = fraction }
@@ -302,9 +320,8 @@ final class ToolManager: ObservableObject {
         progress = nil
         append("Downloaded to \(dmg.path)")
 
-        // MakeMKV is not code signed, so the published SHA-256 is the only integrity check available.
+        // MakeMKV is not code signed; the signed SHA-256 is what shows that this is MakeMKV's file.
         activity = "Verifying the download…"
-        let expected = try await Self.publishedMakeMKVHash(version: latest.version)
         // Hashing reads the whole image; keep that off the main thread.
         let actual = try await Task.detached(priority: .userInitiated) { try Self.sha256(of: dmg) }.value
         guard actual == expected else {

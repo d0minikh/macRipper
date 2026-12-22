@@ -19,7 +19,7 @@ final class ConfigStore: ObservableObject {
     private var savedSecrets: [String: String]? = [:]
     /// Secrets still in an older config.json. They stay there until the Keychain has them.
     private var fileSecrets: [String: String] = [:]
-    private let keychainQueue = DispatchQueue(label: "MacRipper.keychain")
+    private let keychainQueue = DispatchQueue(label: "macRipper.keychain")
     private let loadSecrets: @Sendable () -> [String: String]?
     private let storeSecrets: @Sendable ([String: String]) -> Bool
 
@@ -126,6 +126,7 @@ extension AppConfig {
 /// All secrets as one JSON blob in a single generic password item.
 enum SecretStore {
     // Isolated runs (tests, debug hooks) get their own item, like their own data folder.
+    // The spelling stays as it is: under another name the stored keys would not be found.
     private static let service = AppPaths.isolated ? "local.macripper.MacRipper.debug" : "local.macripper.MacRipper"
     private static let account = "settings"
 

@@ -213,7 +213,7 @@ final class WebServer: ObservableObject {
 
     private static let page = """
     <!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1"><title>MacRipper</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>macRipper</title>
     <style>
     :root{color-scheme:light dark;--bg:#f5f5f7;--card:#fff;--fg:#1d1d1f;--mut:#6e6e73;--acc:#0071e3;--bar:#e5e5ea}
     @media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--card:#2c2c2e;--fg:#f5f5f7;--mut:#98989d;--bar:#3a3a3c;--acc:#0a84ff}}
@@ -224,9 +224,9 @@ final class WebServer: ObservableObject {
     .m{color:var(--mut);font-size:13px}.bar{height:6px;background:var(--bar);border-radius:3px;margin:10px 0 6px;overflow:hidden}
     .bar>div{height:100%;background:var(--acc)}button{border:0;border-radius:6px;padding:5px 10px;margin-left:6px;cursor:pointer}
     .err{color:#ff453a;font-size:13px}a{color:var(--acc)}
-    </style></head><body><h1>MacRipper</h1><p id="e" class="err" role="alert"></p><h2>Active</h2><div id="a"></div><h2>History</h2><div id="h"></div>
+    </style></head><body><h1>macRipper</h1><p id="e" class="err" role="alert"></p><h2>Active</h2><div id="a"></div><h2>History</h2><div id="h"></div>
     <script>
-    const token=new URLSearchParams(location.search).get('token')||'';const hdr={'X-MacRipper-Token':token};
+    const token=new URLSearchParams(location.search).get('token')||'';const hdr={'X-macRipper-Token':token};
     const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const uuid=/^[0-9A-Fa-f-]{36}$/;const active=['identifying','waiting','ripping','transcoding','finishing'];
     function name(j){if(j.discType==='audio_cd'&&j.album)return (j.artist?j.artist+' – ':'')+j.album;
@@ -246,12 +246,12 @@ final class WebServer: ObservableObject {
       ${j.errorMessage?`<div class="err">${esc(j.errorMessage)}</div>`:''}</div>`}
     document.addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(b)act(b.dataset.id,b.dataset.act)});
     async function load(){let msg='';try{const r=await fetch('/api/jobs',{headers:hdr});
-      if(r.status===401)msg='The access token is no longer valid. Open the link from MacRipper’s settings again.';
-      else if(!r.ok)msg='MacRipper answered with an error ('+r.status+').';
+      if(r.status===401)msg='The access token is no longer valid. Open the link from macRipper’s settings again.';
+      else if(!r.ok)msg='macRipper answered with an error ('+r.status+').';
       else{const js=await r.json();
       set('a',js.filter(j=>active.includes(j.status)).map(card).join('')||'<p class="m">No active jobs</p>');
       set('h',js.filter(j=>!active.includes(j.status)).map(card).join('')||'<p class="m">No jobs yet</p>')}
-      }catch{msg='MacRipper cannot be reached. Is it still running?'}document.getElementById('e').textContent=msg}
+      }catch{msg='macRipper cannot be reached. Is it still running?'}document.getElementById('e').textContent=msg}
     load();setInterval(()=>{if(!document.hidden)load()},2000);
     </script></body></html>
     """

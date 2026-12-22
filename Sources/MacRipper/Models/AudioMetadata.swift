@@ -21,7 +21,7 @@ struct AudioAlbumInfo: Codable, Hashable {
     var cover: CoverImage?
     /// Set when tags were edited after the rip, so the UI can offer to rewrite the files.
     var tagsChangedAfterRip = false
-    /// Name of the cover file MacRipper saved next to the music. Only that file is ever deleted again; a cover the
+    /// Name of the cover file macRipper saved next to the music. Only that file is ever deleted again; a cover the
     /// user put there stays.
     var savedCoverFile: String?
 

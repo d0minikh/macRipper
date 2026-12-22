@@ -163,6 +163,24 @@ import Testing
         #expect(ToolManager.mountPoint(fromAttachPlist: out) == "/Volumes/makemkv_v2.0.0")
     }
 
+    /// After an update the Tools page kept offering it, because the old version was still reported.
+    @Test func installedMakeMKVVersionFollowsAnUpdate() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("makemkv-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: folder) }
+        let contents = folder.appendingPathComponent("MakeMKV.app/Contents")
+        let executable = contents.appendingPathComponent("MacOS/makemkvcon").path
+        #expect(ToolManager.installedMakeMKVVersion(executable: executable) == nil)
+        for version in ["2.0.0", "2.1.0"] {
+            try? fm.removeItem(at: folder)
+            try fm.createDirectory(at: contents, withIntermediateDirectories: true)
+            let info = ["CFBundleIdentifier": "test.makemkv", "CFBundleShortVersionString": "v\(version)"]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+            #expect(ToolManager.installedMakeMKVVersion(executable: executable) == version)
+        }
+    }
+
     @Test func makemkvHashFile() {
         let text = """
             -----BEGIN PGP SIGNED MESSAGE-----
@@ -186,9 +204,9 @@ import Testing
 
     @Test func webRequestIsParsedOnceTheHeadersAreComplete() throws {
         // A request split over several TCP segments is not answered (with 401) before its token header arrived.
-        #expect(WebServer.parse(Data("GET /api/jobs HTTP/1.1\r\nX-MacRipper-To".utf8)) == nil)
+        #expect(WebServer.parse(Data("GET /api/jobs HTTP/1.1\r\nX-macRipper-To".utf8)) == nil)
         let request = try #require(WebServer.parse(Data(
-            "POST /api/jobs/x/start?token=q HTTP/1.1\r\nHost: localhost\r\nX-MacRipper-Token: abc\r\n\r\n".utf8)))
+            "POST /api/jobs/x/start?token=q HTTP/1.1\r\nHost: localhost\r\nX-macRipper-Token: abc\r\n\r\n".utf8)))
         #expect(request.method == "POST" && request.path == "/api/jobs/x/start")
         #expect(request.queryToken == "q" && request.headerToken == "abc")
     }

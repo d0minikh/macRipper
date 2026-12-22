@@ -95,7 +95,7 @@ enum MetadataError: LocalizedError {
 
 /// OMDb / TMDb / MusicBrainz lookups (ARM: METADATA_PROVIDER, abcde/MusicBrainz).
 enum Metadata {
-    static let userAgent = "MacRipper/1.0 ( https://github.com/automatic-ripping-machine/automatic-ripping-machine )"
+    static let userAgent = "macRipper/1.0 ( https://github.com/automatic-ripping-machine/automatic-ripping-machine )"
 
     private static func getJSON(_ url: URL, headers: [String: String] = [:]) async throws -> Any {
         guard url.host == "musicbrainz.org" else { return try await getJSONOnce(url, headers: headers) }

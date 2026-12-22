@@ -4,6 +4,7 @@ import PackageDescription
 let package = Package(
     name: "MacRipper",
     platforms: [.macOS("26.0")],
+    products: [.executable(name: "macRipper", targets: ["MacRipper"])],
     targets: [
         .executableTarget(
             name: "MacRipper",

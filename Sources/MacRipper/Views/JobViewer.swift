@@ -337,7 +337,7 @@ struct ActivityLCD: View {
                     .fill(job.map { $0.status.tint } ?? Color.secondary.opacity(0.6))
                     .frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(job?.displayTitle ?? "MacRipper")
+                    Text(job?.displayTitle ?? "macRipper")
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
                     Text(job?.stage ?? idleText)
@@ -389,7 +389,7 @@ struct ActivityLCD: View {
     }
 
     private var accessibilityText: String {
-        guard let job else { return "MacRipper is ready" }
+        guard let job else { return "macRipper is ready" }
         return "\(job.displayTitle), \(job.stage), \(Int(job.progress * 100)) percent" + (job.remainingText.map { ", \($0)" } ?? "")
     }
 

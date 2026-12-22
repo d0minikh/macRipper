@@ -55,8 +55,8 @@ private struct PermissionCard: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "mic.slash.fill").font(.title2).foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 6) {
-                Text("MacRipper may not use audio inputs").font(.headline)
-                Text("Recording from an audio interface needs the same permission as a microphone. Turn on MacRipper under Privacy & Security › Microphone, then come back to this page.")
+                Text("macRipper may not use audio inputs").font(.headline)
+                Text("Recording from an audio interface needs the same permission as a microphone. Turn on macRipper under Privacy & Security › Microphone, then come back to this page.")
                     .foregroundStyle(.secondary)
                 Button("Open Privacy Settings") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {

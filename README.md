@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="160" alt="MacRipper app icon">
+<img src="docs/images/icon.png" width="160" alt="macRipper app icon">
 
-# MacRipper
+# macRipper
 
 **Insert a disc. Get a perfectly tagged, organized library.**
 
@@ -14,7 +14,7 @@ rebuilt from scratch in SwiftUI with Liquid Glass.
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white)
 ![Xcode](https://img.shields.io/badge/Xcode-27-147EFB?logo=xcode&logoColor=white)
-[![Latest pre-release](https://img.shields.io/github/v/release/d0minikh/macRipper?include_prereleases&label=pre-release)](https://github.com/d0minikh/macRipper/releases)
+[![Latest release](https://img.shields.io/github/v/release/d0minikh/macRipper?label=release)](https://github.com/d0minikh/macRipper/releases)
 ![Built with Claude Code](https://img.shields.io/badge/vibe%20coded%20with-Claude%20Code-D97757)
 
 [Features](#features) ·
@@ -27,19 +27,19 @@ rebuilt from scratch in SwiftUI with Liquid Glass.
 </div>
 
 > [!WARNING]
-> **This app is vibe coded.** MacRipper was written almost entirely by [Claude Code](https://claude.com/claude-code),
+> **This app is vibe coded.** macRipper was written almost entirely by [Claude Code](https://claude.com/claude-code),
 > Anthropic's AI coding agent, guided by prompts. It has automated tests and was tried with real hardware, but it
 > has not been reviewed line by line by an experienced human developer. Read the [disclaimer](#disclaimer) before
 > pointing it at your precious disc collection.
 
 <!-- Screenshots: add images to docs/images and reference them here, e.g.
-![MacRipper main window](docs/images/main-window.png) -->
+![macRipper main window](docs/images/main-window.png) -->
 
 ---
 
 ## Table of contents
 
-- [Why MacRipper?](#why-macripper)
+- [Why macRipper?](#why-macripper)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -55,10 +55,10 @@ rebuilt from scratch in SwiftUI with Liquid Glass.
 - [Acknowledgements](#acknowledgements)
 - [Disclaimer](#disclaimer)
 
-## Why MacRipper?
+## Why macRipper?
 
 The [Automatic Ripping Machine (ARM)](https://github.com/automatic-ripping-machine/automatic-ripping-machine) is a
-fantastic headless ripping server for Linux. MacRipper brings the same "insert a disc and walk away" workflow to the
+fantastic headless ripping server for Linux. macRipper brings the same "insert a disc and walk away" workflow to the
 Mac – as a real Mac app instead of a Docker container:
 
 - **No server, no Docker, no udev rules** – disc detection uses macOS' own DiskArbitration.
@@ -98,16 +98,16 @@ Mac – as a real Mac app instead of a Docker container:
 - Tags **music you already have** – single songs or whole albums, FLAC, Apple Lossless, AAC and MP3.
 - Edit one song, a whole album or several albums at once; fields that differ show "Mixed" and take one value for all.
 - Add songs and folders with the file dialog or by drag and drop.
-- **Look up albums and songs on MusicBrainz**: MacRipper matches your files to the release's tracks and lets you
+- **Look up albums and songs on MusicBrainz**: macRipper matches your files to the release's tracks and lets you
   correct the assignment before anything changes.
 - Find the sharpest cover, number tracks, capitalize titles, fill tags from file names and **rename files** after
   their tags – with a preview.
-- Nothing is written before you save, and tags MacRipper does not manage (lyrics, ReplayGain …) stay in the files.
+- Nothing is written before you save, and tags macRipper does not manage (lyrics, ReplayGain …) stay in the files.
 
 ### 📀 Vinyl & tapes (prototype)
 - **Digitizes records and cassettes** through any audio interface, USB turntable or cassette deck.
 - Choose the interface, its input source and the inputs (stereo pair or mono), and the **sample rate and bit depth
-  the interface supports** (up to 192 kHz / 24-bit); MacRipper sets the interface's converters to match.
+  the interface supports** (up to 192 kHz / 24-bit); macRipper sets the interface's converters to match.
 - Level meters with peak hold and clip lights, input gain (if the interface allows it), listening through the Mac.
 - Records a side at a time into a recording; stops by itself at the end of a side if you like.
 - **Editor** with zoomable waveform: tracks are found automatically from the gaps (clicks and crackle are
@@ -134,7 +134,7 @@ Mac – as a real Mac app instead of a Docker container:
 <details>
 <summary><b>Feature comparison with ARM</b></summary>
 
-| ARM | MacRipper |
+| ARM | macRipper |
 | --- | --- |
 | udev rule detects inserted discs | DiskArbitration monitoring, multiple drives in parallel |
 | Disc types DVD / Blu-ray / audio CD / data | Same (VIDEO_TS, BDMV, `.TOC.plist`, otherwise data) |
@@ -169,7 +169,7 @@ You don't have to install the tools by hand: the **Tools** page in the app insta
 ## Installation
 
 > [!NOTE]
-> MacRipper is in **beta**. The current release is a pre-release – expect bugs and keep backups of anything
+> macRipper 1.0 is the first release after five betas. It is still young software, so keep backups of anything
 > important.
 
 ### Option A: Download (easiest)
@@ -179,23 +179,23 @@ comes in two flavors – pick one:
 
 | File | How to install |
 | --- | --- |
-| `MacRipper-<version>.dmg` | Open the disk image and drag **MacRipper** onto the **Applications** folder. |
-| `MacRipper-<version>.pkg` | Double-click the installer and follow the steps. It puts MacRipper into `/Applications`. |
+| `macRipper-<version>.dmg` | Open the disk image and drag **macRipper** onto the **Applications** folder. |
+| `macRipper-<version>.pkg` | Double-click the installer and follow the steps. It puts macRipper into `/Applications`. |
 
 `SHA256SUMS.txt` lists the checksums, so you can verify a download with
 `shasum -a 256 -c SHA256SUMS.txt` in the download folder.
 
-**"MacRipper can't be opened" / "Apple could not verify …"** – the releases are not yet signed with an Apple
-Developer ID or notarized, so macOS blocks them on the first launch. To allow MacRipper once:
+**"macRipper can't be opened" / "Apple could not verify …"** – the releases are not yet signed with an Apple
+Developer ID or notarized, so macOS blocks them on the first launch. To allow macRipper once:
 
 1. Try to open the app (or the `.pkg`) and close the warning.
-2. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the MacRipper
+2. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the macRipper
    message, then confirm with your password or Touch ID.
 
 Alternatively, after copying the app to `/Applications`, remove the download quarantine in Terminal:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/MacRipper.app
+xattr -dr com.apple.quarantine /Applications/macRipper.app
 ```
 
 To update, install the new version over the old one – your settings, job history and Keychain entries stay in place.
@@ -208,8 +208,8 @@ cd macRipper
 open macRipper.xcodeproj
 ```
 
-Press **⌘R** to build and run, **⌘U** to run the tests. Xcode puts the finished app into `build/Debug/MacRipper.app`
-(or `build/Release/MacRipper.app` for the Release configuration).
+Press **⌘R** to build and run, **⌘U** to run the tests. Xcode puts the finished app into `build/Debug/macRipper.app`
+(or `build/Release/macRipper.app` for the Release configuration).
 
 Out of the box the project has no team and signs the app "to run locally", which works fine on your own Mac.
 To sign with your own Apple Developer account, keep your team out of the project file and put it into a local,
@@ -221,13 +221,13 @@ cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig
 
 Then replace the placeholder team ID in `Config/Signing.local.xcconfig` with yours. Don't pick a *Team* under
 *Signing & Capabilities* – Xcode would write it into `project.pbxproj`. A signed build keeps a stable signature, so
-macOS remembers the permissions you grant MacRipper between builds.
+macOS remembers the permissions you grant macRipper between builds.
 
 <details>
 <summary><b>Distributing to other Macs</b></summary>
 
 Use *Product → Archive*, then *Distribute App → Direct Distribution* (Developer ID, notarized). The release
-configuration already enables the hardened runtime. MacRipper cannot run in the App Sandbox – it reads raw disc
+configuration already enables the hardened runtime. macRipper cannot run in the App Sandbox – it reads raw disc
 devices, launches MakeMKV/HandBrake/FFmpeg and installs tools – so it is meant for direct distribution, not the
 Mac App Store.
 
@@ -237,7 +237,7 @@ Mac App Store.
 
 ```bash
 ./scripts/build-app.sh
-open build/MacRipper.app
+open build/macRipper.app
 ```
 
 The script builds a release version with SwiftPM, signs it ad hoc and puts it into `build/`. Keep the bundle ID and
@@ -246,8 +246,8 @@ version at the top of the script in sync with the Xcode project.
 ### First launch
 
 1. Open **Tools** in the sidebar and install what's missing:
-   - **MakeMKV** is downloaded from makemkv.com, its SHA-256 checksum is verified against the published one and
-     the app is copied to `/Applications`.
+   - **MakeMKV** is downloaded from makemkv.com and copied to `/Applications`. Before that, macRipper verifies the
+     OpenPGP signature of MakeMKV's checksum file and the SHA-256 checksum of the download.
    - **HandBrakeCLI, FFmpeg, Apprise** are installed with Homebrew. If Homebrew itself is missing, the app shows the
      official install command for Terminal.
 2. For movie titles and posters, add an **OMDb** or **TMDb** API key in *Settings → Metadata*
@@ -256,13 +256,13 @@ version at the top of the script in sync with the Xcode project.
 
 ## Usage
 
-1. **Insert a disc.** MacRipper detects it, identifies it and selects the new job.
+1. **Insert a disc.** macRipper detects it, identifies it and selects the new job.
 2. **Check the details** during the countdown – title and year for movies, album, tracks and cover for CDs.
    Edit anything in the table or the inspector, or press **Start Now**.
 3. **Walk away.** The LCD in the toolbar shows what runs and how long it will take. The disc is ejected when ripping
    is done; transcoding continues in the background so the next disc can go in right away. While a job runs,
-   MacRipper keeps the Mac from going to sleep on its own (the display may still turn off).
-4. **Find your files** in `~/Movies/MacRipper/completed`, `~/Music/MacRipper` or `~/Documents/MacRipper/ISO`.
+   macRipper keeps the Mac from going to sleep on its own (the display may still turn off).
+4. **Find your files** in `~/Movies/macRipper/completed`, `~/Music/macRipper` or `~/Documents/macRipper/ISO`.
 
 ### Keyboard shortcuts
 
@@ -302,23 +302,23 @@ Everything lives in **Settings (⌘,)**:
 
 | What | Where |
 | --- | --- |
-| Settings | `~/Library/Application Support/MacRipper/config.json` |
+| Settings | `~/Library/Application Support/macRipper/config.json` |
 | API keys, tokens, notification URLs | macOS Keychain (never in `config.json`) |
-| Job history | `~/Library/Application Support/MacRipper/jobs.json` |
-| Job logs | `~/Library/Logs/MacRipper/` |
+| Job history | `~/Library/Application Support/macRipper/jobs.json` |
+| Job logs | `~/Library/Logs/macRipper/` |
 
 **Default output layout**
 
 ```text
-~/Movies/MacRipper/
+~/Movies/macRipper/
 ├── raw/          MakeMKV output while ripping
 ├── transcode/    files being transcoded
 └── completed/
     ├── movies/Inception (2010)/Inception (2010).mkv
     ├── tv/…
     └── unidentified/…
-~/Music/MacRipper/Daft Punk/Discovery (2001)/01 - One More Time.flac
-~/Documents/MacRipper/ISO/BACKUP_2019.iso
+~/Music/macRipper/Daft Punk/Discovery (2001)/01 - One More Time.flac
+~/Documents/macRipper/ISO/BACKUP_2019.iso
 ```
 
 Audio folder and file names follow patterns with the placeholders `{artist}`, `{albumartist}`, `{trackartist}`,
@@ -338,7 +338,7 @@ Audio folder and file names follow patterns with the placeholders `{artist}`, `{
 FLAC uses Vorbis comments, MP3 ID3v2.4, ALAC/AAC iTunes atoms (with freeform atoms for the extra fields) – field
 names follow [MusicBrainz Picard](https://picard.musicbrainz.org).
 
-**Cover art:** MacRipper compares the cover of the exact edition and of the album on Cover Art Archive with the
+**Cover art:** macRipper compares the cover of the exact edition and of the album on Cover Art Archive with the
 Apple Music artwork and keeps the sharpest square one. The original is saved next to the music as
 `cover.jpg` / `cover.png`; for embedding it is used as is up to 3000 px (configurable) and scaled down otherwise.
 *Find Covers…* in the inspector shows all candidates, and you can drop any image onto the cover.
@@ -348,7 +348,7 @@ MusicBrainz release link, or type the tags yourself.
 
 ## Tag Editor: tag the music you already have
 
-The **Tag Editor** in the sidebar (⌘3) tidies up music that is already on your Mac – ripped by MacRipper or
+The **Tag Editor** in the sidebar (⌘3) tidies up music that is already on your Mac – ripped by macRipper or
 anything else. It reads and writes FLAC, Apple Lossless/AAC (`.m4a`) and MP3 with the same fields as the table
 above.
 
@@ -361,7 +361,7 @@ above.
    edits everything else. With no song selected, the inspector edits the whole album; with several songs
    selected, fields that differ show *Mixed* – typing a value sets it for all of them.
 3. **Look it up.** *Look Up on MusicBrainz* (⌥⌘F) searches for the album, or paste a release link. After you choose
-   a release, MacRipper assigns your files to its tracks – by title and position, then title, then position, then
+   a release, macRipper assigns your files to its tracks – by title and position, then title, then position, then
    length – and shows the result, so you can correct it before applying. *Look Up Song…* (context menu or
    inspector) finds a single song by title and artist; it gets the tags of the album you choose. The best cover of
    the release can be taken over at the same time.
@@ -372,27 +372,27 @@ above.
    file name pattern from Settings).
 6. **Save** (⌘S). Changed songs are marked with an orange dot until you save; *Revert Changes* discards edits.
 
-Saving only replaces the fields MacRipper manages and keeps everything else in the file – lyrics, ReplayGain,
-ratings, other pictures, gapless information. Tags of all three formats are written directly by MacRipper, without
+Saving only replaces the fields macRipper manages and keeps everything else in the file – lyrics, ReplayGain,
+ratings, other pictures, gapless information. Tags of all three formats are written directly by macRipper, without
 FFmpeg; the audio itself is never touched.
 
 ## Vinyl & Tapes: digitize records and cassettes
 
 > [!NOTE]
-> This part of MacRipper is a prototype. Please report what works with your interface and what doesn't.
+> This part of macRipper is a prototype. Please report what works with your interface and what doesn't.
 
 **Vinyl & Tapes** in the sidebar records from any audio input the Mac knows – an audio interface, a USB turntable
-or cassette deck, or the Mac's own input. The first time, macOS asks whether MacRipper may use audio inputs
+or cassette deck, or the Mac's own input. The first time, macOS asks whether macRipper may use audio inputs
 (the same permission as the microphone).
 
 1. **Choose the input.** Pick the interface, its source (for example *Line In*) and the inputs – a stereo pair or a
-   single input. Sample rate and bit depth list what the interface supports; MacRipper switches the interface to
+   single input. Sample rate and bit depth list what the interface supports; macRipper switches the interface to
    them. 96 kHz / 24-bit is a good choice for records; 48 kHz / 24-bit is plenty for cassettes.
 2. **Set the level.** Play the loudest part of the record and turn up the gain (on the interface, the preamp or the
    slider, if the interface offers one) until the meters reach about −6 dB. The clip lights turn red when the input
    overloads; click them to reset.
 3. **Record.** Choose the medium, optionally type the album title and press the record button, then lower the
-   needle or press play. Stop at the end of the side – or let MacRipper stop after a chosen length of silence. To
+   needle or press play. Stop at the end of the side – or let macRipper stop after a chosen length of silence. To
    record side B, choose the recording under *Record Into* (or *Record Next Side* in the editor).
 4. **Check the tracks.** The editor opens with the tracks it found in the gaps. Drag their edges, split at the
    playhead (⌘T), add a track for a gap, join or remove tracks; *Detect Tracks…* runs the detection again with other
@@ -404,7 +404,7 @@ or cassette deck, or the Mac's own input. The first time, macOS asks whether Mac
    file patterns from Settings and can be opened in the Tag Editor from the sidebar's context menu.
 
 The raw recordings (one CAF file per side, which survives a crash or power cut) stay in
-`~/Music/MacRipper Recordings` until you move a recording to the Trash; the folder can be changed in
+`~/Music/macRipper Recordings` until you move a recording to the Trash; the folder can be changed in
 Settings › General.
 
 ## Notifications
@@ -413,7 +413,7 @@ Pick the events (rip started, job finished, job failed), write your own title an
 services on or off individually. Variables go in braces – the ⓘ button in the settings lists them all:
 
 ```text
-MacRipper: {title} is ready
+macRipper: {title} is ready
 {type} finished in {duration}.
 ```
 
@@ -437,7 +437,7 @@ MacRipper: {title} is ready
 | `{started}` | When the disc was inserted | 23 Oct 2026, 16:10 |
 | `{finished}` | When the job ended | 23 Oct 2026, 17:22 |
 | `{titles}` | Number of selected titles or tracks | 1 |
-| `{path}` | Output folder or file | ~/Movies/MacRipper/completed/movies/Inception (2010) |
+| `{path}` | Output folder or file | ~/Movies/macRipper/completed/movies/Inception (2010) |
 | `{drive}` | Name of the optical drive | BD-RE Drive |
 | `{imdb}` / `{imdb_url}` | IMDb ID / link | tt1375666 |
 | `{host}` | Name of this Mac | Studio |
@@ -456,7 +456,7 @@ arguments title, output path, disc type and status.
 > [!NOTE]
 > The web interface is experimental.
 
-Enable it in *Settings → Advanced*. MacRipper then serves a small page with running jobs and the history, plus a
+Enable it in *Settings → Advanced*. macRipper then serves a small page with running jobs and the history, plus a
 JSON API:
 
 | Request | Description |
@@ -467,7 +467,7 @@ JSON API:
 | `POST /api/jobs/<id>/abandon` | Abandon a running job |
 
 Every request needs the access token; the app generates one and offers a link that contains it. `GET` requests take it
-as `?token=…` or in the `X-MacRipper-Token` header, `POST` requests only in the header, so a page on another site
+as `?token=…` or in the `X-macRipper-Token` header, `POST` requests only in the header, so a page on another site
 cannot start or abandon jobs through a link. By default the server only listens on `localhost` – turn on *Allow access
 from other devices* to reach it from your phone. The interface uses plain HTTP, so only allow that in a network you
 trust.
@@ -475,7 +475,7 @@ trust.
 ## FAQ & troubleshooting
 
 <details>
-<summary><b>macOS keeps asking whether MacRipper may access its Keychain item.</b></summary>
+<summary><b>macOS keeps asking whether macRipper may access its Keychain item.</b></summary>
 
 API keys are stored in the Keychain, and the Keychain ties access to the app's code signature. Ad-hoc signed builds
 get a new signature with every build, so macOS asks again – choose *Always Allow*. Signing with your own Apple
@@ -501,8 +501,8 @@ title yourself during the countdown (⇧⌘F).
 <summary><b>The disc is not ejected or the drive is missing.</b></summary>
 
 The job log (⇧⌘L) shows every eject attempt and, if it fails, the reason macOS gives. A drive that has just finished
-reading can stay locked for a few seconds, so MacRipper retries and forces the unmount if needed. If a drive or disc
-is missing after the Mac woke up, click **Refresh Drives** in the toolbar – MacRipper also does this by itself a few
+reading can stay locked for a few seconds, so macRipper retries and forces the unmount if needed. If a drive or disc
+is missing after the Mac woke up, click **Refresh Drives** in the toolbar – macRipper also does this by itself a few
 seconds after waking. Discs found this way are not ripped automatically; click **Rip** on the Drives page.
 </details>
 
@@ -533,7 +533,8 @@ or make Xcode the default once: `sudo xcode-select -s /Applications/Xcode.app/Co
 - Vinyl & tapes is a prototype: recording has not been tested with many interfaces yet, and the restoration filters
   are FFmpeg's general-purpose ones, not a dedicated declicker.
 - The Tag Editor identifies music by its tags, file names and lengths – there is no acoustic fingerprinting
-  (AcoustID). Its list of loaded files is not kept when you quit the app; unsaved changes are lost.
+  (AcoustID). Its list of loaded files is not kept when you quit the app; macRipper asks first if there are unsaved
+  changes.
 - The interface is in English; dates and numbers follow your region settings.
 
 ## Development
@@ -554,7 +555,7 @@ run with `MACRIPPER_NETWORK_TESTS=1`.
 
 Debug builds started from Xcode use the same history and settings as the installed app. Test runs, and launches
 with any of the following environment variables (pre-configured but switched off in the Xcode scheme), keep their
-data in `~/Library/Application Support/MacRipper-Debug` and use a separate Keychain item instead:
+data in `~/Library/Application Support/macRipper-Debug` and use a separate Keychain item instead:
 
 | Variable | Effect |
 | --- | --- |
@@ -602,5 +603,5 @@ and the US – circumventing copy protection (e.g. CSS on DVDs or AACS on Blu-ra
 copies. You are responsible for complying with the laws that apply to you. MakeMKV is third-party software with its
 own license terms.
 
-MacRipper is an independent project and is not affiliated with or endorsed by Apple, Anthropic, the Automatic
+macRipper is an independent project and is not affiliated with or endorsed by Apple, Anthropic, the Automatic
 Ripping Machine project, MakeMKV, HandBrake, MusicBrainz or any other project or service mentioned here.

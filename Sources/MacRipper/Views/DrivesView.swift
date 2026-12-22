@@ -14,7 +14,7 @@ struct DrivesView: View {
                     SectionTitle("Drives")
                     if monitor.drives.isEmpty && monitor.discs.isEmpty {
                         ContentUnavailableView("No Optical Drive", systemImage: "opticaldiscdrive",
-                                               description: Text("Connect a DVD or Blu-ray drive. MacRipper starts automatically when a disc is inserted."))
+                                               description: Text("Connect a DVD or Blu-ray drive. macRipper starts automatically when a disc is inserted."))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 30)
                     }
@@ -207,12 +207,12 @@ struct MenuBarView: View {
                 Button("Rip \(disc.mediaLabel) in \(disc.deviceModel)") { manager.startJob(for: disc) }
             }
         }
-        Button("Open MacRipper") {
+        Button("Open macRipper") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
         }
         SettingsLink { Text("Settings…") }
         Divider()
-        Button("Quit MacRipper") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button("Quit macRipper") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

@@ -226,7 +226,7 @@ private func temporaryFolder() throws -> URL {
         #expect(try FileManager.default.contentsOfDirectory(atPath: album.path) == ["cover.png"])
     }
 
-    @Test func onlyMacRippersOwnCoverIsRemovedAfterAMove() throws {
+    @Test func onlyItsOwnCoverIsRemovedAfterAMove() throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let fm = FileManager.default
@@ -252,7 +252,7 @@ private func temporaryFolder() throws -> URL {
         #expect(try fm.contentsOfDirectory(atPath: shared.old.path).count == 2)
     }
 
-    /// Renaming an album without a cover in MacRipper used to delete the cover the user had put into its folder.
+    /// Renaming an album without a cover in macRipper used to delete the cover the user had put into its folder.
     @MainActor @Test func retaggingKeepsTheUsersCover() async throws {
         let root = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -360,7 +360,7 @@ private func temporaryFolder() throws -> URL {
         #expect(try await status(["\(base)/api/jobs"]) == "401")
         #expect(try await status(["\(base)/?token=wrong"]) == "401")
         #expect(try await status(["\(base)/?token=secret"]) == "200")
-        #expect(try await status(["-H", "X-MacRipper-Token: secret", "\(base)/api/jobs"]) == "200")
+        #expect(try await status(["-H", "X-macRipper-Token: secret", "\(base)/api/jobs"]) == "200")
         // Actions need the header; a link on another page cannot trigger them.
         #expect(try await status(["-X", "POST", "\(base)/api/jobs/\(UUID().uuidString)/abandon?token=secret"]) == "401")
         #expect(server.problem == nil)
@@ -472,5 +472,55 @@ private func temporaryFolder() throws -> URL {
         #expect(box.value == 5)
         binding.wrappedValue = 9999
         #expect(box.value == 300)
+    }
+}
+
+// MARK: - The app's name
+
+@Suite struct NameTests {
+    /// The app decides by its process name whether it works with the real settings and history.
+    @Test func onlyTheAppItselfUsesTheRealData() {
+        #expect(!AppPaths.isIsolated(processName: "macRipper", environment: ["HOME": "/"]))
+        #expect(!AppPaths.isIsolated(processName: "MacRipper", environment: [:]))
+        #expect(AppPaths.isIsolated(processName: "macRipper", environment: ["MACRIPPER_DEMO": "1"]))
+        #expect(AppPaths.isIsolated(processName: "macRipper", environment: ["XCTestBundlePath": "x"]))
+        #expect(AppPaths.isIsolated(processName: "xctest", environment: [:]))
+        #expect(AppPaths.isolated)
+    }
+
+    @Test func foldersOfOlderVersionsAreRenamed() throws {
+        let fm = FileManager.default
+        let parent = fm.temporaryDirectory.appendingPathComponent("name-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: parent) }
+        let old = parent.appendingPathComponent("MacRipper"), new = parent.appendingPathComponent("macRipper")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("settings".utf8).write(to: old.appendingPathComponent("config.json"))
+
+        // Once more must not change anything.
+        for _ in 0..<2 {
+            AppPaths.adoptSpelling(new)
+            #expect(try fm.contentsOfDirectory(atPath: parent.path) == ["macRipper"])
+            #expect(try String(contentsOf: new.appendingPathComponent("config.json"), encoding: .utf8) == "settings")
+        }
+
+        // On a case-sensitive volume both can exist; then neither is touched.
+        try? fm.createDirectory(at: old, withIntermediateDirectories: false)
+        let before = try fm.contentsOfDirectory(atPath: parent.path).sorted()
+        AppPaths.adoptSpelling(new)
+        #expect(try fm.contentsOfDirectory(atPath: parent.path).sorted() == before)
+        #expect(try String(contentsOf: new.appendingPathComponent("config.json"), encoding: .utf8) == "settings")
+    }
+
+    @Test func untouchedNotificationTitlesGetTheNewSpelling() throws {
+        let stored = """
+            {"templateRipStartedTitle": "MacRipper: Rip started", "templateFinishedTitle": "MacRipper: {title} is ready",
+             "templateFailedTitle": "MacRipper broke", "musicPath": "~/Music/MacRipper"}
+            """
+        let config = try AppConfig.decodeMerged(from: Data(stored.utf8))
+        #expect(config.templateRipStartedTitle == "macRipper: Rip started")
+        #expect(config.templateFinishedTitle == "macRipper: {title} is ready")
+        // What the user wrote or chose stays.
+        #expect(config.templateFailedTitle == "MacRipper broke")
+        #expect(config.musicPath == "~/Music/MacRipper")
     }
 }

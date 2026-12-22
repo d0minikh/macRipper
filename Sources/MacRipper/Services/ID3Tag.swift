@@ -1,6 +1,6 @@
 import Foundation
 
-/// Reads and writes ID3v2 tags of MP3 files directly, so frames MacRipper does not manage (lyrics, ratings,
+/// Reads and writes ID3v2 tags of MP3 files directly, so frames macRipper does not manage (lyrics, ratings,
 /// ReplayGain, Picard's UFID …) survive byte for byte. Tags are written as ID3v2.4 in UTF-8, with Picard's frame
 /// and TXXX names.
 enum ID3Tag {
@@ -80,7 +80,7 @@ enum ID3Tag {
         return frames
     }
 
-    /// ID3v2.2 frames MacRipper understands, by their v2.4 names.
+    /// ID3v2.2 frames macRipper understands, by their v2.4 names.
     static let v22Names: [String: String] = [
         "TT2": "TIT2", "TP1": "TPE1", "TP2": "TPE2", "TAL": "TALB", "TYE": "TYER", "TRK": "TRCK", "TPA": "TPOS",
         "TCO": "TCON", "TCM": "TCOM", "TPB": "TPUB", "TRC": "TSRC", "COM": "COMM", "TXX": "TXXX", "ULT": "USLT",
@@ -223,7 +223,7 @@ enum ID3Tag {
         return frames
     }
 
-    /// Whether a frame of an existing tag is replaced by MacRipper's frames.
+    /// Whether a frame of an existing tag is replaced by macRipper's frames.
     static func isManaged(_ frame: Frame, replacingCover: Bool) -> Bool {
         let b = [UInt8](frame.body)
         switch frame.id {
@@ -246,7 +246,7 @@ enum ID3Tag {
         }
     }
 
-    /// Replaces the ID3v2 tag of an MP3 file. With `preservingOtherTags`, frames MacRipper does not manage stay;
+    /// Replaces the ID3v2 tag of an MP3 file. With `preservingOtherTags`, frames macRipper does not manage stay;
     /// with `keepExistingCover`, the embedded cover stays when `tags.cover` is nil. An existing ID3v1 tag at the end
     /// of the file is updated, a missing one is not added.
     static func write(_ tags: AudioTags, to url: URL, preservingOtherTags: Bool, keepExistingCover: Bool) throws {

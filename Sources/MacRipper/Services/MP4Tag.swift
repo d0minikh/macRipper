@@ -1,6 +1,6 @@
 import Foundation
 
-/// Reads and writes iTunes metadata (moov/udta/meta/ilst) of M4A files directly. Atoms MacRipper does not manage –
+/// Reads and writes iTunes metadata (moov/udta/meta/ilst) of M4A files directly. Atoms macRipper does not manage –
 /// lyrics, sort names, gapless info, Picard's and other programs' freeform "----" atoms – stay byte for byte.
 /// Freeform names follow MusicBrainz Picard, so M4A files get the same fields as FLAC and MP3.
 enum MP4Tag {
@@ -252,7 +252,7 @@ enum MP4Tag {
             throw RipError.failed("\(url.lastPathComponent) is not a valid M4A file")
         }
         if top.contains(where: { $0.type == "moof" }) {
-            throw RipError.failed("\(url.lastPathComponent) is a fragmented MP4 file, which MacRipper cannot tag")
+            throw RipError.failed("\(url.lastPathComponent) is a fragmented MP4 file, which macRipper cannot tag")
         }
         let d = [UInt8](try read(fileMoov, from: handle, file: url))
         // From here on, offsets are relative to the start of moov.

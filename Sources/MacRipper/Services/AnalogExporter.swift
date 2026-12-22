@@ -41,7 +41,7 @@ struct AnalogExporter {
             throw RipError.failed("The folder pattern leads outside the music folder.")
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("MacRipper-\(UUID().uuidString)", isDirectory: true)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("macRipper-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
 

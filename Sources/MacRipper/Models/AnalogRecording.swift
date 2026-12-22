@@ -159,7 +159,7 @@ struct AnalogRecording: Codable, Identifiable, Hashable {
             try JSONSerialization.jsonObject(with: JSONEncoder.analog.encode(value)) as? [String: Any] ?? [:]
         }
         guard let stored = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw RipError.failed("Not a MacRipper recording")
+            throw RipError.failed("Not a macRipper recording")
         }
         let sideDefaults = try object(AnalogSide(name: "", fileName: "", sampleRate: 48_000, bitDepth: 24, channels: 2))
         let trackDefaults = try object(AnalogTrack(start: 0, end: 0))

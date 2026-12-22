@@ -36,7 +36,7 @@ struct AudioFileContents {
 /// Reads tags of existing music files for the Tag Editor. The tags of every format are parsed directly
 /// (`FLACTagger`, `ID3Tag`, `MP4Tag`); AVFoundation only measures the audio of MP3 and M4A files. Field names of
 /// every format are mapped to the Vorbis names `AudioTags` writes, so the readers understand files written by
-/// MacRipper, Picard, iTunes/Music and ffmpeg alike.
+/// macRipper, Picard, iTunes/Music and ffmpeg alike.
 enum TagReader {
     static let supportedExtensions: Set<String> = ["flac", "m4a", "mp3"]
 

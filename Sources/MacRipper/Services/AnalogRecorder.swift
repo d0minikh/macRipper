@@ -37,7 +37,7 @@ final class AnalogRecorder: @unchecked Sendable {
         case noInput, unsupported(String), interrupted
         var errorDescription: String? {
             switch self {
-            case .noInput: "The audio interface cannot be opened. Check that it is connected and that MacRipper may use the microphone (System Settings › Privacy & Security › Microphone)."
+            case .noInput: "The audio interface cannot be opened. Check that it is connected and that macRipper may use the microphone (System Settings › Privacy & Security › Microphone)."
             case .unsupported(let detail): detail
             case .interrupted: "The audio interface stopped delivering audio (disconnected, or its format was changed in another app)."
             }
@@ -65,8 +65,8 @@ final class AnalogRecorder: @unchecked Sendable {
     private var generation = 0
     private(set) var configuration: Configuration?
 
-    private let queue = DispatchQueue(label: "MacRipper.AnalogRecorder", qos: .userInitiated)
-    private let drainQueue = DispatchQueue(label: "MacRipper.AnalogRecorder.drain", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "macRipper.AnalogRecorder", qos: .userInitiated)
+    private let drainQueue = DispatchQueue(label: "macRipper.AnalogRecorder.drain", qos: .userInteractive)
 
     // Only touched on `drainQueue`.
     private var drainTimer: DispatchSourceTimer?

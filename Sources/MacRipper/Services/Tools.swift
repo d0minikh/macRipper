@@ -1,6 +1,6 @@
 import Foundation
 
-/// Locates the external command line tools MacRipper drives.
+/// Locates the external command line tools macRipper drives.
 enum Tools {
     static let searchPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 

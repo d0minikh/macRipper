@@ -55,7 +55,7 @@ final class JobManager: ObservableObject {
     }
 
     /// Encoding and writing run off the main thread; a serial queue keeps the writes in order.
-    nonisolated private static let saveQueue = DispatchQueue(label: "MacRipper.jobs-save", qos: .utility)
+    nonisolated private static let saveQueue = DispatchQueue(label: "macRipper.jobs-save", qos: .utility)
 
     nonisolated private static func save(_ jobs: [Job]) {
         let enc = JSONEncoder()
@@ -832,7 +832,7 @@ final class JobManager: ObservableObject {
         return name
     }
 
-    /// Saves the job's cover next to the music files. Without a cover, only a file MacRipper saved earlier is removed;
+    /// Saves the job's cover next to the music files. Without a cover, only a file macRipper saved earlier is removed;
     /// one the user put there stays.
     private func saveCoverFile(_ id: UUID, in folder: URL, log: JobLogger) {
         guard let info = job(id)?.audioInfo else { return }

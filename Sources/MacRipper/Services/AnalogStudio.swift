@@ -172,7 +172,7 @@ final class AnalogStudio: ObservableObject {
     private var interruptions: [Date] = []
     private var loadingPeaks: Set<UUID> = []
     /// Project files are written here, off the main thread and in order.
-    private let saveQueue = DispatchQueue(label: "MacRipper.AnalogStudio.save", qos: .utility)
+    private let saveQueue = DispatchQueue(label: "macRipper.AnalogStudio.save", qos: .utility)
     private var cancellables: Set<AnyCancellable> = []
 
     init(configStore: ConfigStore) {
@@ -201,8 +201,10 @@ final class AnalogStudio: ObservableObject {
     var isRecording: Bool { state == .recording || state == .paused }
     var recordingsRoot: URL {
         // Test runs and debug launches keep their recordings apart, like the rest of their data.
-        if AppPaths.isolated, config.analogRecordingsPath == AppConfig().analogRecordingsPath {
-            return AppConfig.expand("~/Music/MacRipper-Debug Recordings")
+        // Older settings spell the default folder "MacRipper Recordings".
+        if AppPaths.isolated,
+           config.analogRecordingsPath.caseInsensitiveCompare(AppConfig().analogRecordingsPath) == .orderedSame {
+            return AppConfig.expand("~/Music/macRipper-Debug Recordings")
         }
         return AppConfig.expand(config.analogRecordingsPath)
     }
@@ -355,7 +357,7 @@ final class AnalogStudio: ObservableObject {
             refreshDevices()
             let actual = recorder.configuration?.sampleRate ?? rate
             formatNote = actual == rate ? nil
-                : "The interface runs at \(AnalogFormat.rateLabel(actual)), probably because another app uses it. MacRipper records at \(AnalogFormat.rateLabel(actual))."
+                : "The interface runs at \(AnalogFormat.rateLabel(actual)), probably because another app uses it. macRipper records at \(AnalogFormat.rateLabel(actual))."
         } catch {
             meterError = error.localizedDescription
             state = .idle
@@ -440,7 +442,7 @@ final class AnalogStudio: ObservableObject {
 
     /// The input stopped on its own: another app changed the interface's sample rate or inputs, the interface went
     /// away, or it delivered no audio for a while. A recording continues into the same file when the interface still
-    /// delivers the same format. Nothing is forced back onto the interface, so MacRipper never fights another app over
+    /// delivers the same format. Nothing is forced back onto the interface, so macRipper never fights another app over
     /// its format.
     private func interrupted() {
         guard !recorder.isRunning else { return }
