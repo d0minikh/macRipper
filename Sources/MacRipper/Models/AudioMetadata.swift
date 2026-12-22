@@ -21,6 +21,9 @@ struct AudioAlbumInfo: Codable, Hashable {
     var cover: CoverImage?
     /// Set when tags were edited after the rip, so the UI can offer to rewrite the files.
     var tagsChangedAfterRip = false
+    /// Name of the cover file MacRipper saved next to the music. Only that file is ever deleted again; a cover the
+    /// user put there stays.
+    var savedCoverFile: String?
 
     init() {}
 
@@ -43,6 +46,7 @@ struct AudioAlbumInfo: Codable, Hashable {
         comment = try c.decodeIfPresent(String.self, forKey: .comment) ?? ""
         cover = try c.decodeIfPresent(CoverImage.self, forKey: .cover)
         tagsChangedAfterRip = try c.decodeIfPresent(Bool.self, forKey: .tagsChangedAfterRip) ?? false
+        savedCoverFile = try c.decodeIfPresent(String.self, forKey: .savedCoverFile)
     }
 }
 

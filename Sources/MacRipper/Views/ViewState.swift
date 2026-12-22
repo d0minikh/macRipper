@@ -214,3 +214,33 @@ struct CommitTextField: View {
         if text != value { commit(text) }
     }
 }
+
+extension Binding where Value: Comparable {
+    /// Keeps typed numbers within limits, like the stepper next to the field does.
+    func clamped(to range: ClosedRange<Value>) -> Binding<Value> {
+        Binding(get: { wrappedValue }, set: { wrappedValue = Swift.min(Swift.max($0, range.lowerBound), range.upperBound) })
+    }
+}
+
+extension Color {
+    /// A tint for text. The system's orange, green and red are made for symbols and areas; as text on a light background
+    /// they are hard to read, so they get darker there. In the dark appearance they stay as they are.
+    var asText: Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            var color = NSColor(self)
+            appearance.performAsCurrentDrawingAppearance { color = color.usingColorSpace(.sRGB) ?? color }
+            guard appearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua else { return color }
+            return color.blended(withFraction: 0.4, of: .black) ?? color
+        })
+    }
+}
+
+extension View {
+    /// The look of the small colored labels: a job's status, unsaved changes, available updates.
+    func badge(tint: Color) -> some View {
+        font(.caption.weight(.semibold))
+            .foregroundStyle(tint.asText)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(tint.opacity(0.18), in: Capsule())
+    }
+}

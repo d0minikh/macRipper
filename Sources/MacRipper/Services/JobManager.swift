@@ -425,18 +425,21 @@ final class JobManager: ObservableObject {
                 await Notifier.send(.finished, job: job, config: config, log: log)
                 await runPostScript(job, log: log)
             }
-        } catch is CancellationError {
-            log.write("Job abandoned")
-            if job(id)?.status != .failed {
-                update(id) {
-                    if $0.status.isActive { $0.status = .abandoned; $0.finished = Date() }
-                }
-            }
         } catch {
             // An interrupted tool exits with an error after the user abandoned the job or the disc was
             // removed; keep that status and message instead of the follow-up error.
-            if let status = job(id)?.status, !status.isActive {
-                log.write(status == .abandoned ? "Job abandoned" : "Job stopped: \(job(id)?.errorMessage ?? status.label)")
+            if let job = job(id), !job.status.isActive {
+                log.write(job.status == .abandoned ? "Job abandoned" : "Job stopped: \(job.errorMessage ?? job.status.label)")
+                if job.status == .failed {
+                    // This task is cancelled by now, which would cancel the requests as well; a new one is not.
+                    let config = config
+                    await Task { await Notifier.send(.failed, job: job, config: config, log: log) }.value
+                }
+                return
+            }
+            if error is CancellationError {
+                log.write("Job abandoned")
+                update(id) { $0.status = .abandoned; $0.finished = Date() }
                 return
             }
             log.write("ERROR: \(error.localizedDescription)")
@@ -487,17 +490,21 @@ final class JobManager: ObservableObject {
         }
         if config.getVideoTitle, config.metadataProvider != .none {
             setStage(id, .identifying, "Searching metadata (\(config.metadataProvider.label))")
-            if let hit = await Metadata.identifyVideo(label: label, config: config) {
-                log.write("Identified as \(hit.title) (\(hit.year)) [\(hit.kind.label)]")
-                update(id) {
-                    $0.title = hit.title
-                    $0.year = hit.year
-                    $0.videoKind = hit.kind == .unknown ? $0.videoKind : hit.kind
-                    $0.imdbID = hit.imdbID
-                    $0.posterURL = hit.posterURL
+            do {
+                if let hit = try await Metadata.identifyVideo(label: label, config: config) {
+                    log.write("Identified as \(hit.title) (\(hit.year)) [\(hit.kind.label)]")
+                    update(id) {
+                        $0.title = hit.title
+                        $0.year = hit.year
+                        $0.videoKind = hit.kind == .unknown ? $0.videoKind : hit.kind
+                        $0.imdbID = hit.imdbID
+                        $0.posterURL = hit.posterURL
+                    }
+                } else {
+                    log.write("No metadata found for \"\(cleaned)\"")
                 }
-            } else {
-                log.write("No metadata found for \"\(cleaned)\"")
+            } catch {
+                log.write("Metadata search failed: \(error.localizedDescription)")
             }
         }
 
@@ -601,7 +608,8 @@ final class JobManager: ObservableObject {
 
     private func baseName(_ job: Job) -> String {
         let t = AudioRipper.sanitize(job.title.isEmpty ? job.discLabel : job.title)
-        return job.year.isEmpty ? t : "\(t) (\(job.year))"
+        // The year is free text in the inspector, so it is cleaned like the title.
+        return job.year.isEmpty ? t : "\(t) (\(AudioRipper.sanitize(job.year)))"
     }
 
     private func finalVideoDir(_ job: Job) -> URL {
@@ -619,6 +627,13 @@ final class JobManager: ObservableObject {
             candidate = url.deletingLastPathComponent().appendingPathComponent("\(url.lastPathComponent) \(n)")
         }
         return candidate
+    }
+
+    /// Whether `folder` is one `uniqueDirectory` made for `url`: the same name followed by a number.
+    nonisolated static func isNumbered(_ folder: URL, of url: URL) -> Bool {
+        let base = url.standardizedFileURL.path + " "
+        let path = folder.standardizedFileURL.path
+        return path.hasPrefix(base) && Int(path.dropFirst(base.count)) != nil
     }
 
     private func ripVideo(_ id: UUID, disc: DetectedDisc, runner: ProcessRunner, log: JobLogger) async throws {
@@ -666,7 +681,11 @@ final class JobManager: ObservableObject {
         try FileManager.default.createDirectory(at: finalDir, withIntermediateDirectories: true)
         update(id) { $0.outputPath = finalDir.path }
         if config.ripPosters, !current.posterURL.isEmpty {
-            await Metadata.downloadImage(current.posterURL, to: finalDir.appendingPathComponent("poster.jpg"))
+            do {
+                try await Metadata.downloadImage(current.posterURL, to: finalDir.appendingPathComponent("poster.jpg"))
+            } catch {
+                log.write("Poster not saved: \(error.localizedDescription)")
+            }
         }
 
         let ext = config.destinationExtension.isEmpty ? "mkv" : config.destinationExtension
@@ -813,13 +832,25 @@ final class JobManager: ObservableObject {
         return name
     }
 
-    /// Saves the original cover next to the music files (cover.jpg / folder.png …), replacing an older one.
-    private func saveCoverFile(_ job: Job, in folder: URL) {
-        let name = config.audioCoverFileName.isEmpty ? "cover" : config.audioCoverFileName
-        for ext in ["jpg", "png"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(name).\(ext)")) }
-        guard let cover = job.audioInfo?.cover else { return }
-        try? FileManager.default.copyItem(at: cover.url, to: folder.appendingPathComponent("\(name).\(cover.fileExtension)"))
+    /// Saves the job's cover next to the music files. Without a cover, only a file MacRipper saved earlier is removed;
+    /// one the user put there stays.
+    private func saveCoverFile(_ id: UUID, in folder: URL, log: JobLogger) {
+        guard let info = job(id)?.audioInfo else { return }
+        if let cover = info.cover {
+            do {
+                let file = try CoverArt.saveFile(cover, named: coverFileName, in: folder)
+                update(id) { $0.audioInfo?.savedCoverFile = file.lastPathComponent }
+            } catch {
+                log.write("Cover file not saved: \(error.localizedDescription)")
+            }
+        } else if let saved = info.savedCoverFile {
+            // The name comes from jobs.json; only its last component may be used.
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent((saved as NSString).lastPathComponent))
+            update(id) { $0.audioInfo?.savedCoverFile = nil }
+        }
     }
+
+    private var coverFileName: String { config.audioCoverFileName.isEmpty ? "cover" : config.audioCoverFileName }
 
     private func ripAudio(_ id: UUID, runner: ProcessRunner, log: JobLogger) async throws {
         guard let job = job(id) else { return }
@@ -829,10 +860,13 @@ final class JobManager: ObservableObject {
         var album = albumTags(job)
         album.cover = embeddedCover(job)
         if let cover = album.cover { log.write("Embedding cover \(cover.width)×\(cover.height) (\(cover.data.count) bytes)") }
-        let folder = audioFolder(album)
+        // Every unknown CD is called "Unknown Album" with tracks named "Track 1"…; each gets a folder of its own, or the
+        // next one would replace the files of the last.
+        let unknown = job.musicBrainzReleaseID.isEmpty && !job.identifiedByUser
+        let folder = unknown ? uniqueDirectory(audioFolder(album)) : audioFolder(album)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         update(id) { $0.outputPath = folder.path }
-        saveCoverFile(job, in: folder)
+        saveCoverFile(id, in: folder, log: log)
 
         let audioStarted = Date()
         var taken = Set<String>()
@@ -870,7 +904,9 @@ final class JobManager: ObservableObject {
             var album = albumTags(job)
             album.cover = embeddedCover(job)
             let oldFolder = URL(fileURLWithPath: job.outputPath)
-            let newFolder = audioFolder(album)
+            let wanted = audioFolder(album)
+            // "Unknown Album 2" keeps its number while the album has no other name.
+            let newFolder = Self.isNumbered(oldFolder, of: wanted) ? oldFolder : wanted
             try FileManager.default.createDirectory(at: newFolder, withIntermediateDirectories: true)
             // Rename in two steps: a new name may equal the old name of another track, which a direct move
             // would overwrite.
@@ -927,11 +963,11 @@ final class JobManager: ObservableObject {
             for move in moves {
                 try await AudioRipper.writeTags(move.tags, to: move.new, config: config, runner: runner, log: log)
             }
-            if let current = self.job(id) { saveCoverFile(current, in: newFolder) }
             if newFolder.standardizedFileURL != oldFolder.standardizedFileURL {
-                // Move leftovers (e.g. the old cover) away and remove the old, now empty folders.
-                let name = config.audioCoverFileName.isEmpty ? "cover" : config.audioCoverFileName
-                for ext in ["jpg", "png"] { try? FileManager.default.removeItem(at: oldFolder.appendingPathComponent("\(name).\(ext)")) }
+                CoverArt.moveFiles(named: coverFileName, from: oldFolder, to: newFolder, saved: job.audioInfo?.savedCoverFile)
+            }
+            saveCoverFile(id, in: newFolder, log: log)
+            if newFolder.standardizedFileURL != oldFolder.standardizedFileURL {
                 removeEmptyFolders(from: oldFolder, stopAt: AppConfig.expand(config.musicPath))
             }
             update(id) { $0.audioInfo?.tagsChangedAfterRip = false }

@@ -57,6 +57,10 @@ enum ID3Tag {
             case 2:
                 guard let mapped = v22Names[rawID] else { continue }      // other v2.2 frames are not kept
                 id = mapped
+                if rawID == "PIC" {
+                    guard let picture = v24Picture(data) else { continue }
+                    data = picture
+                }
             case 3:
                 // v2.3 compression, encryption and grouping change the frame layout; such frames are rare and dropped.
                 if frameFlags & 0x00E0 != 0 { continue }
@@ -80,7 +84,21 @@ enum ID3Tag {
     static let v22Names: [String: String] = [
         "TT2": "TIT2", "TP1": "TPE1", "TP2": "TPE2", "TAL": "TALB", "TYE": "TYER", "TRK": "TRCK", "TPA": "TPOS",
         "TCO": "TCON", "TCM": "TCOM", "TPB": "TPUB", "TRC": "TSRC", "COM": "COMM", "TXX": "TXXX", "ULT": "USLT",
+        "PIC": "APIC",
     ]
+
+    /// ID3v2.2 pictures (old iTunes files) name their format with three letters instead of a MIME type; the rest of the
+    /// frame is the same.
+    static func v24Picture(_ b: [UInt8]) -> [UInt8]? {
+        guard b.count > 6 else { return nil }
+        let mimeType: String
+        switch String(decoding: b[1..<4], as: UTF8.self).uppercased() {
+        case "JPG": mimeType = "image/jpeg"
+        case "PNG": mimeType = "image/png"
+        default: return nil                                                // "-->" is a link, not a picture
+        }
+        return [b[0]] + Array(mimeType.utf8) + [0] + b[4...]
+    }
 
     /// Applies the frames to `tags` and returns the front cover (or the first picture).
     static func apply(_ frames: [Frame], to tags: inout AudioTags) -> Data? {
@@ -426,14 +444,13 @@ enum FileWriting {
                         let input = try original ?? FileHandle(forReadingFrom: url)
                         original = input
                         try input.seek(toOffset: range.lowerBound)
-                        var remaining = range.upperBound - range.lowerBound
-                        while remaining > 0 {
-                            let chunk = try input.read(upToCount: Int(min(remaining, 4 << 20))) ?? Data()
-                            guard !chunk.isEmpty else {
-                                throw RipError.failed("\(url.lastPathComponent) changed while it was written")
-                            }
-                            try output.write(contentsOf: chunk)
-                            remaining -= UInt64(chunk.count)
+                        let length = range.upperBound - range.lowerBound
+                        let copied = try RawIO.forEachChunk(input.fileDescriptor, size: 1 << 20, limit: length) { chunk in
+                            try RawIO.write(output.fileDescriptor, chunk)
+                            return true
+                        }
+                        guard copied == length else {
+                            throw RipError.failed("\(url.lastPathComponent) changed while it was written")
                         }
                     }
                 }

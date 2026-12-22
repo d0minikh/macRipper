@@ -11,6 +11,8 @@ struct VideoSearchSheet: View {
     @ViewState private var results: [VideoSearchResult] = []
     @ViewState private var error: String?
     @ViewState private var searching = false
+    @ViewState private var searched = ""       // the query the results belong to
+    @ViewState private var searchTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -44,7 +46,10 @@ struct VideoSearchSheet: View {
                     }
                 }
             }
-            .overlay { if searching { ProgressView() } }
+            .overlay {
+                if searching { ProgressView() }
+                else if results.isEmpty, !searched.isEmpty { ContentUnavailableView.search(text: searched) }
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -63,12 +68,18 @@ struct VideoSearchSheet: View {
         guard !query.isEmpty else { return }
         searching = true
         error = nil
-        Task {
+        // Return during a search starts a new one; its older, slower answer must not replace the new results.
+        searchTask?.cancel()
+        searchTask = Task {
             do {
-                results = try await Metadata.searchVideo(query, year: year, config: configStore.config)
-                if results.isEmpty { error = "No results" }
+                let found = try await Metadata.searchVideo(query, year: year, config: configStore.config)
+                guard !Task.isCancelled else { return }
+                results = found
+                searched = query
             } catch {
+                guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
+                searched = ""
             }
             searching = false
         }
@@ -84,6 +95,8 @@ struct AudioSearchSheet: View {
     @ViewState private var results: [AudioRelease] = []
     @ViewState private var error: String?
     @ViewState private var searching = false
+    @ViewState private var searched = ""       // the query the results belong to
+    @ViewState private var searchTask: Task<Void, Never>?
     @ViewState private var applying: String?
 
     var body: some View {
@@ -121,7 +134,7 @@ struct AudioSearchSheet: View {
             }
             .overlay {
                 if searching { ProgressView() }
-                else if results.isEmpty { ContentUnavailableView.search(text: query) }
+                else if results.isEmpty, !searched.isEmpty { ContentUnavailableView.search(text: searched) }
             }
             HStack {
                 Link("Add this CD to MusicBrainz", destination: URL(string: "https://musicbrainz.org/cdtoc/attach?id=\(job.musicBrainzDiscID)")!)
@@ -145,12 +158,17 @@ struct AudioSearchSheet: View {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         searching = true
         error = nil
-        Task {
+        searchTask?.cancel()
+        searchTask = Task {
             do {
-                results = try await Metadata.searchReleases(query, trackCount: job.titles.count)
-                if results.isEmpty { error = "No matching releases" }
+                let found = try await Metadata.searchReleases(query, trackCount: job.titles.count)
+                guard !Task.isCancelled else { return }
+                results = found
+                searched = query
             } catch {
+                guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
+                searched = ""
             }
             searching = false
         }

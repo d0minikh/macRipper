@@ -6,6 +6,9 @@ struct InspectorPanel: View {
     var tagAlbumIDs: [UUID] = []
     var tagSelection: Set<UUID> = []
     var tagSheet: Binding<TagSheet?> = .constant(nil)
+    var recordingID: UUID?
+    var analogSelection: Set<UUID> = []
+    var analogSheet: Binding<AnalogSheet?> = .constant(nil)
     var placeholder = "Select a job to see and edit its details."
     static let cornerRadius: CGFloat = 22
 
@@ -13,6 +16,9 @@ struct InspectorPanel: View {
         Group {
             if let jobID {
                 JobInspector(jobID: jobID).id(jobID)
+            } else if let recordingID {
+                AnalogInspector(recordingID: recordingID, selection: analogSelection, sheet: analogSheet)
+                    .id(recordingID)
             } else if !tagAlbumIDs.isEmpty {
                 TagEditorInspector(albumIDs: tagAlbumIDs, selection: tagSelection, sheet: tagSheet)
                     .id(tagAlbumIDs)

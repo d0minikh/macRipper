@@ -149,7 +149,7 @@ struct ArtworkPanel: View {
                     LabeledContent("Source", value: cover.source)
                     if min(cover.width, cover.height) < 1000 {
                         Label("Low resolution – look for a larger cover", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.orange.asText)
                     }
                 }
             }
@@ -263,10 +263,18 @@ struct CoverPickerSheet: View {
                     ForEach(candidates) { candidate in
                         Button { apply(candidate) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                AsyncImage(url: candidate.thumbnailURL) { image in
-                                    image.resizable().scaledToFit()
-                                } placeholder: {
-                                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                                AsyncImage(url: candidate.thumbnailURL) { phase in
+                                    if let image = phase.image {
+                                        image.resizable().scaledToFit()
+                                    } else if phase.error != nil {
+                                        Label("No preview", systemImage: "photo")
+                                            .labelStyle(.iconOnly)
+                                            .font(.largeTitle)
+                                            .foregroundStyle(.tertiary)
+                                            .help("The preview could not be loaded")
+                                    } else {
+                                        ProgressView()
+                                    }
                                 }
                                 .frame(width: 170, height: 170)
                                 .background(.quaternary.opacity(0.4))

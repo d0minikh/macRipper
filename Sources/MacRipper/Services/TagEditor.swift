@@ -525,10 +525,7 @@ final class TagEditor: ObservableObject {
     func saveCoverFile(_ album: LibraryAlbum) throws -> URL? {
         guard let cover = summary(album).cover else { return nil }
         let name = config.audioCoverFileName.isEmpty ? "cover" : config.audioCoverFileName
-        for ext in ["jpg", "png"] { try? FileManager.default.removeItem(at: album.folder.appendingPathComponent("\(name).\(ext)")) }
-        let url = album.folder.appendingPathComponent("\(name).\(cover.fileExtension)")
-        try FileManager.default.copyItem(at: cover.url, to: url)
-        return url
+        return try CoverArt.saveFile(cover, named: name, in: album.folder)
     }
 }
 

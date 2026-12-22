@@ -189,13 +189,56 @@ enum CoverArt {
     /// Keeps the original bytes (no recompression) as the job's cover.
     static func store(_ data: Data, info: ImageInfo, source: String, jobID: UUID) throws -> CoverImage {
         let ext = info.format == "png" ? "png" : "jpg"
-        for old in ["jpg", "png"] {
-            try? FileManager.default.removeItem(at: coversFolder.appendingPathComponent("\(jobID.uuidString).\(old)"))
-        }
         let url = coversFolder.appendingPathComponent("\(jobID.uuidString).\(ext)")
         try data.write(to: url, options: .atomic)
+        // An older cover in the other format goes last, so a failed write leaves the job its cover.
+        try? FileManager.default.removeItem(at: coversFolder.appendingPathComponent("\(jobID.uuidString).\(ext == "png" ? "jpg" : "png")"))
         return CoverImage(path: url.path, width: info.width, height: info.height, bytes: data.count,
                           format: info.format, source: source)
+    }
+
+    static let fileExtensions = ["jpg", "png"]
+
+    /// Saves the original cover next to the music files (cover.jpg, folder.png …), replacing an older one of that name.
+    /// The old file stays until the new one is complete.
+    @discardableResult
+    static func saveFile(_ cover: CoverImage, named name: String, in folder: URL) throws -> URL {
+        let fm = FileManager.default
+        let target = folder.appendingPathComponent("\(name).\(cover.fileExtension)")
+        let temp = folder.appendingPathComponent(".macripper-\(UUID().uuidString).\(cover.fileExtension)")
+        do {
+            try fm.copyItem(at: cover.url, to: temp)
+            if fm.fileExists(atPath: target.path) {
+                _ = try fm.replaceItemAt(target, withItemAt: temp)
+            } else {
+                try fm.moveItem(at: temp, to: target)
+            }
+        } catch {
+            try? fm.removeItem(at: temp)
+            throw error
+        }
+        for ext in fileExtensions where ext != cover.fileExtension {
+            try? fm.removeItem(at: folder.appendingPathComponent("\(name).\(ext)"))
+        }
+        return target
+    }
+
+    /// After an album moved to another folder: removes the cover file MacRipper saved in the old one and takes a cover
+    /// the user put there along. Nothing happens while other files are left in the old folder, as they belong together.
+    static func moveFiles(named name: String, from old: URL, to new: URL, saved: String?) {
+        let fm = FileManager.default
+        let names = fileExtensions.map { "\(name).\($0)" }
+        let items = ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).filter { $0 != ".DS_Store" }
+        guard items.allSatisfy(names.contains) else { return }
+        for item in items {
+            let source = old.appendingPathComponent(item)
+            let present = names.map { new.appendingPathComponent($0).path }.filter(fm.fileExists)
+            if item == saved || present.contains(where: { fm.contentsEqual(atPath: $0, andPath: source.path) }) {
+                try? fm.removeItem(at: source)
+            } else if present.isEmpty {
+                try? fm.moveItem(at: source, to: new.appendingPathComponent(item))
+            }
+        }
     }
 
     static func importFile(_ file: URL, jobID: UUID) throws -> CoverImage {

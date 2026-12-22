@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     let webServer: WebServer
     let toolManager: ToolManager
     let tagEditor: TagEditor
+    let studio: AnalogStudio
     private var cancellables: Set<AnyCancellable> = []
 
     init() {
@@ -16,7 +17,9 @@ final class AppModel: ObservableObject {
         webServer = WebServer(manager: manager)
         toolManager = ToolManager(configStore: configStore)
         tagEditor = TagEditor(configStore: configStore)
+        studio = AnalogStudio(configStore: configStore)
         AppDelegate.tagEditor = tagEditor
+        AppDelegate.studio = studio
         // The App body reads only the menu bar setting; re-render it just when that changes; any broader
         // forwarding loops, because inserting the menu bar item writes the binding back.
         configStore.$config
@@ -58,6 +61,7 @@ final class AppModel: ObservableObject {
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak self] _ in
                 self?.manager.cancelAll()
+                self?.studio.finishForQuit()
                 self?.manager.saveNow()
                 self?.configStore.flush()
             }
@@ -86,9 +90,21 @@ final class AppModel: ObservableObject {
 /// Asks before quitting while the Tag Editor has changes that are not in the files yet.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static weak var tagEditor: TagEditor?
+    @MainActor static weak var studio: AnalogStudio?
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let studio = Self.studio, studio.isRecording {
+            let alert = NSAlert()
+            alert.messageText = "Stop recording and quit?"
+            alert.informativeText = "MacRipper is recording. What was recorded so far is saved and can be edited the next time you open MacRipper."
+            alert.addButton(withTitle: "Stop and Quit")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+            // Only the recording stops here: if quitting is cancelled below, the recorder page stays ready. The input
+            // is closed when the app really ends.
+            studio.stopRecording(waitForAnalysis: true)
+        }
         guard let editor = Self.tagEditor, editor.modifiedCount > 0 else { return .terminateNow }
         let count = editor.modifiedCount
         let alert = NSAlert()
@@ -126,6 +142,7 @@ struct MacRipperApp: App {
                 .environmentObject(model.monitor)
                 .environmentObject(model.toolManager)
                 .environmentObject(model.tagEditor)
+                .environmentObject(model.studio)
                 // Room for sidebar, a usable viewer and the inspector. Set on the window rather than with a SwiftUI
                 // frame: while the sidebar slides in, SwiftUI re-checks a frame minimum against the split view's
                 // momentarily larger size and briefly squeezes the toolbar into its overflow menu.
@@ -138,6 +155,7 @@ struct MacRipperApp: App {
         Settings {
             SettingsView()
                 .environmentObject(model.configStore)
+                .environmentObject(model.webServer)
         }
 
         MenuBarExtra(isInserted: model.menuBarIconInserted) {

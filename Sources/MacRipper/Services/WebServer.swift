@@ -6,13 +6,17 @@ import CryptoKit
 /// Small web interface for monitoring jobs (ARM's web UI). Every request needs the access token;
 /// by default the server only listens on localhost.
 @MainActor
-final class WebServer {
+final class WebServer: ObservableObject {
+    /// Why the interface is not running although it is enabled; shown in Settings.
+    @Published private(set) var problem: String?
     private var listener: NWListener?
     private weak var manager: JobManager?
     private var token = ""
     private(set) var port: UInt16 = 0
     private var allowRemote = false
     private var openConnections = 0
+    /// Connections whose request has not arrived completely yet.
+    private var incomplete: Set<ObjectIdentifier> = []
 
     /// Requests are a request line and a few headers; anything larger is not from the web interface.
     nonisolated static let maxRequestSize = 16 * 1024
@@ -28,27 +32,39 @@ final class WebServer {
         guard wanted != port || config.webServerAllowRemote != allowRemote else { return }
         stop()
         allowRemote = config.webServerAllowRemote
+        problem = nil
         guard wanted > 0, let nwPort = NWEndpoint.Port(rawValue: wanted) else { return }
         let params = NWParameters.tcp
         if !allowRemote {
             params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: nwPort)
         }
-        guard let listener = try? (allowRemote ? NWListener(using: params, on: nwPort) : NWListener(using: params))
-        else { return }
+        let listener: NWListener
+        do {
+            listener = try allowRemote ? NWListener(using: params, on: nwPort) : NWListener(using: params)
+        } catch {
+            problem = Self.describe(error, port: wanted)
+            return
+        }
         listener.newConnectionHandler = { [weak self] conn in
             Task { @MainActor in self?.handle(conn) }
         }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             // A port in use fails the listener; forget it, so the next settings change tries again.
-            guard case .failed = state else { return }
+            guard case .failed(let error) = state else { return }
             Task { @MainActor in
                 guard let self, let listener, self.listener === listener else { return }
                 self.stop()
+                self.problem = Self.describe(error, port: wanted)
             }
         }
         listener.start(queue: .main)
         self.listener = listener
         port = wanted
+    }
+
+    nonisolated static func describe(_ error: Error, port: UInt16) -> String {
+        if case .posix(.EADDRINUSE)? = error as? NWError { return "Port \(port) is used by another app. Choose a different one." }
+        return "The web interface could not be started on port \(port): \(error.localizedDescription)"
     }
 
     func stop() {
@@ -71,7 +87,11 @@ final class WebServer {
         }
         conn.start(queue: .main)
         // Drop clients that connect but never finish a request.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { conn.cancel() }
+        let id = ObjectIdentifier(conn)
+        incomplete.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            if self?.incomplete.remove(id) != nil { conn.cancel() }
+        }
         receive(conn, buffer: Data())
     }
 
@@ -79,14 +99,16 @@ final class WebServer {
     private func receive(_ conn: NWConnection, buffer: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: Self.maxRequestSize) { [weak self] data, _, isComplete, error in
             Task { @MainActor in
-                guard let self else { conn.cancel(); return }
+                guard let self, self.incomplete.contains(ObjectIdentifier(conn)) else { conn.cancel(); return }
                 var buffer = buffer
                 if let data { buffer.append(data) }
                 if buffer.count > Self.maxRequestSize {
                     self.send(conn, ("431 Request Header Fields Too Large", "text/plain", Data()))
                 } else if let request = Self.parse(buffer) {
+                    self.incomplete.remove(ObjectIdentifier(conn))
                     self.send(conn, await self.respond(to: request))
                 } else if isComplete || error != nil {
+                    self.incomplete.remove(ObjectIdentifier(conn))
                     conn.cancel()
                 } else {
                     self.receive(conn, buffer: buffer)
@@ -96,6 +118,9 @@ final class WebServer {
     }
 
     private func send(_ conn: NWConnection, _ response: (status: String, type: String, body: Data)) {
+        incomplete.remove(ObjectIdentifier(conn))
+        // A client that stops reading must not keep its slot; a large log may take a while on a slow network.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (response.body.count > 1 << 20 ? 300 : 30)) { conn.cancel() }
         var head = "HTTP/1.1 \(response.status)\r\nContent-Type: \(response.type)\r\nContent-Length: \(response.body.count)\r\n"
         head += "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
         head += "X-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"
@@ -156,7 +181,9 @@ final class WebServer {
         case ("GET", 0):
             return ("200 OK", "text/html; charset=utf-8", Data(Self.page.utf8))
         case ("GET", 2) where segments == ["api", "jobs"]:
-            let jobs = manager.jobs.sorted { $0.created > $1.created }
+            // The page asks every two seconds; a long history would be encoded and sent each time, so it gets what it
+            // shows.
+            let jobs = manager.activeJobs + manager.finishedJobs.prefix(Self.historyLength)
             let json = await Task.detached(priority: .utility) {
                 let enc = JSONEncoder()
                 enc.dateEncodingStrategy = .iso8601
@@ -182,6 +209,8 @@ final class WebServer {
         return ("404 Not Found", "text/plain", Data("Not found".utf8))
     }
 
+    private static let historyLength = 50
+
     private static let page = """
     <!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>MacRipper</title>
@@ -195,15 +224,17 @@ final class WebServer {
     .m{color:var(--mut);font-size:13px}.bar{height:6px;background:var(--bar);border-radius:3px;margin:10px 0 6px;overflow:hidden}
     .bar>div{height:100%;background:var(--acc)}button{border:0;border-radius:6px;padding:5px 10px;margin-left:6px;cursor:pointer}
     .err{color:#ff453a;font-size:13px}a{color:var(--acc)}
-    </style></head><body><h1>MacRipper</h1><h2>Active</h2><div id="a"></div><h2>History</h2><div id="h"></div>
+    </style></head><body><h1>MacRipper</h1><p id="e" class="err" role="alert"></p><h2>Active</h2><div id="a"></div><h2>History</h2><div id="h"></div>
     <script>
     const token=new URLSearchParams(location.search).get('token')||'';const hdr={'X-MacRipper-Token':token};
     const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const uuid=/^[0-9A-Fa-f-]{36}$/;const active=['identifying','waiting','ripping','transcoding','finishing'];
     function name(j){if(j.discType==='audio_cd'&&j.album)return (j.artist?j.artist+' – ':'')+j.album;
       return j.title?(j.year?j.title+' ('+j.year+')':j.title):(j.discLabel||'Untitled Disc')}
-    function fmt(s){s=Math.round(s);const h=Math.floor(s/3600),m=Math.round((s%3600)/60);return h?h+' h '+m+' min':(s<120?s+' s':m+' min')}
-    async function act(id,a){if(!uuid.test(id))return;await fetch('/api/jobs/'+id+'/'+a,{method:'POST',headers:hdr});load()}
+    function fmt(s){s=Math.round(s);if(s<120)return s+' s';const t=Math.round(s/60),h=Math.floor(t/60),m=t%60;return h?h+' h '+m+' min':m+' min'}
+    async function act(id,a){if(!uuid.test(id)||(a==='abandon'&&!confirm('Abandon this job?')))return;
+      try{await fetch('/api/jobs/'+id+'/'+a,{method:'POST',headers:hdr})}catch{}load()}
+    const shown={};function set(id,html){if(shown[id]!==html){shown[id]=html;document.getElementById(id).innerHTML=html}}
     function card(j){if(!uuid.test(j.id))return '';const act_=active.includes(j.status);const p=Math.min(Math.max(Number(j.progress)||0,0),1);
       return `<div class="job"><div class="row"><span class="t">${esc(name(j))}</span>
       <span class="m">${esc(j.discType)} · ${esc(j.status)}</span></div>
@@ -214,9 +245,13 @@ final class WebServer {
       <a class="m" href="/api/jobs/${j.id}/log?token=${encodeURIComponent(token)}" target="_blank" rel="noopener">Log</a></span></div>
       ${j.errorMessage?`<div class="err">${esc(j.errorMessage)}</div>`:''}</div>`}
     document.addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(b)act(b.dataset.id,b.dataset.act)});
-    async function load(){const r=await fetch('/api/jobs',{headers:hdr});if(!r.ok)return;const js=await r.json();
-      document.getElementById('a').innerHTML=js.filter(j=>active.includes(j.status)).map(card).join('')||'<p class="m">No active jobs</p>';
-      document.getElementById('h').innerHTML=js.filter(j=>!active.includes(j.status)).slice(0,50).map(card).join('')||'<p class="m">No jobs yet</p>'}
+    async function load(){let msg='';try{const r=await fetch('/api/jobs',{headers:hdr});
+      if(r.status===401)msg='The access token is no longer valid. Open the link from MacRipper’s settings again.';
+      else if(!r.ok)msg='MacRipper answered with an error ('+r.status+').';
+      else{const js=await r.json();
+      set('a',js.filter(j=>active.includes(j.status)).map(card).join('')||'<p class="m">No active jobs</p>');
+      set('h',js.filter(j=>!active.includes(j.status)).map(card).join('')||'<p class="m">No jobs yet</p>')}
+      }catch{msg='MacRipper cannot be reached. Is it still running?'}document.getElementById('e').textContent=msg}
     load();setInterval(()=>{if(!document.hidden)load()},2000);
     </script></body></html>
     """

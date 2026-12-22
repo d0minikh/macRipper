@@ -227,7 +227,7 @@ struct TagLibraryView: View {
         }
         if let notice = editor.notice {
             Label(notice, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.orange.asText)
                 .textSelection(.enabled)
         }
         let songs = editor.tracks.count, changed = editor.modifiedCount
@@ -323,10 +323,7 @@ struct UnsavedBadge: View {
     let count: Int
     var body: some View {
         Text("\(count) unsaved change\(count == 1 ? "" : "s")")
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Color.orange.opacity(0.18), in: Capsule())
-            .foregroundStyle(.orange)
+            .badge(tint: .orange)
     }
 }
 
@@ -499,7 +496,7 @@ private struct TagAlbumHeader: View {
     }
 
     private var subtitle: String {
-        let minutes = Int(summary.duration / 60)
+        let minutes = max(1, Int((summary.duration / 60).rounded()))
         let length = summary.duration > 0 ? (minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min") : ""
         return [summary.hasAlbumTag ? summary.artist : album.folder.lastPathComponent, summary.year, summary.genre, length]
             .filter { !$0.isEmpty }.joined(separator: " · ")

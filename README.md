@@ -47,6 +47,7 @@ rebuilt from scratch in SwiftUI with Liquid Glass.
 - [Configuration](#configuration)
 - [Audio CDs: tags and covers](#audio-cds-tags-and-covers)
 - [Tag Editor: tag the music you already have](#tag-editor-tag-the-music-you-already-have)
+- [Vinyl & Tapes: digitize records and cassettes](#vinyl--tapes-digitize-records-and-cassettes)
 - [Notifications](#notifications)
 - [Web interface and API](#web-interface-and-api)
 - [FAQ & troubleshooting](#faq--troubleshooting)
@@ -103,6 +104,18 @@ Mac – as a real Mac app instead of a Docker container:
   their tags – with a preview.
 - Nothing is written before you save, and tags MacRipper does not manage (lyrics, ReplayGain …) stay in the files.
 
+### 📀 Vinyl & tapes (prototype)
+- **Digitizes records and cassettes** through any audio interface, USB turntable or cassette deck.
+- Choose the interface, its input source and the inputs (stereo pair or mono), and the **sample rate and bit depth
+  the interface supports** (up to 192 kHz / 24-bit); MacRipper sets the interface's converters to match.
+- Level meters with peak hold and clip lights, input gain (if the interface allows it), listening through the Mac.
+- Records a side at a time into a recording; stops by itself at the end of a side if you like.
+- **Editor** with zoomable waveform: tracks are found automatically from the gaps (clicks and crackle are
+  ignored), boundaries can be dragged, tracks split, joined and removed – with undo.
+- Album and song tags, covers and **MusicBrainz lookup** (vinyl and cassette editions first).
+- **Exports** tagged FLAC, Apple Lossless, AAC, MP3 or WAV with album normalization, fades, sample rate and bit depth
+  conversion (with dither) and optional click, rumble and hiss filters (FFmpeg).
+
 ### 🗂️ Data discs
 - Creates a 1:1 ISO image of the disc, or a re-mastered ISO via `hdiutil`.
 
@@ -148,7 +161,8 @@ Mac – as a real Mac app instead of a Docker container:
 | **To build** | Only when building from source: Xcode 26 or later, or the Swift toolchain of the Command Line Tools |
 | **DVD / Blu-ray** | [MakeMKV](https://www.makemkv.com) |
 | **Transcoding** | [HandBrakeCLI](https://handbrake.fr) (or FFmpeg) |
-| **Optional** | [FFmpeg](https://ffmpeg.org) (FFmpeg transcoder, MP3), [Apprise](https://github.com/caronc/apprise), [Homebrew](https://brew.sh) |
+| **Vinyl & tapes** | An audio interface or a USB turntable / cassette deck. A turntable without a USB output needs a phono preamp in front of a line input. |
+| **Optional** | [FFmpeg](https://ffmpeg.org) (FFmpeg transcoder, MP3, vinyl and tape filters), [Apprise](https://github.com/caronc/apprise), [Homebrew](https://brew.sh) |
 
 You don't have to install the tools by hand: the **Tools** page in the app installs and updates them (see below).
 
@@ -264,8 +278,11 @@ version at the top of the script in sync with the Xcode project.
 | ⌘O | Add music to the Tag Editor |
 | ⌘S | Save tags (Tag Editor) |
 | ⌥⌘F | Look up on MusicBrainz (Tag Editor) |
+| Space | Play / pause (recording editor, waveform selected) |
+| ⌘T | Split the track at the playhead (recording editor) |
+| ⌘Z / ⇧⌘Z | Undo / redo track edits (recording editor) |
 | ⌥⌘I | Show / hide inspector |
-| ⌘1 / ⌘2 / ⌘3 | Drives / Tools / Tag Editor |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 | Drives / Tools / Tag Editor / Vinyl & Tapes |
 | ⌘, | Settings |
 
 ## Configuration
@@ -358,6 +375,37 @@ above.
 Saving only replaces the fields MacRipper manages and keeps everything else in the file – lyrics, ReplayGain,
 ratings, other pictures, gapless information. Tags of all three formats are written directly by MacRipper, without
 FFmpeg; the audio itself is never touched.
+
+## Vinyl & Tapes: digitize records and cassettes
+
+> [!NOTE]
+> This part of MacRipper is a prototype. Please report what works with your interface and what doesn't.
+
+**Vinyl & Tapes** in the sidebar records from any audio input the Mac knows – an audio interface, a USB turntable
+or cassette deck, or the Mac's own input. The first time, macOS asks whether MacRipper may use audio inputs
+(the same permission as the microphone).
+
+1. **Choose the input.** Pick the interface, its source (for example *Line In*) and the inputs – a stereo pair or a
+   single input. Sample rate and bit depth list what the interface supports; MacRipper switches the interface to
+   them. 96 kHz / 24-bit is a good choice for records; 48 kHz / 24-bit is plenty for cassettes.
+2. **Set the level.** Play the loudest part of the record and turn up the gain (on the interface, the preamp or the
+   slider, if the interface offers one) until the meters reach about −6 dB. The clip lights turn red when the input
+   overloads; click them to reset.
+3. **Record.** Choose the medium, optionally type the album title and press the record button, then lower the
+   needle or press play. Stop at the end of the side – or let MacRipper stop after a chosen length of silence. To
+   record side B, choose the recording under *Record Into* (or *Record Next Side* in the editor).
+4. **Check the tracks.** The editor opens with the tracks it found in the gaps. Drag their edges, split at the
+   playhead (⌘T), add a track for a gap, join or remove tracks; *Detect Tracks…* runs the detection again with other
+   settings. Everything can be undone.
+5. **Tag.** *Look Up on MusicBrainz* takes over album and song titles (in order across all sides) and the cover; or
+   type them into the table and the inspector.
+6. **Export.** Choose format, bit depth, sample rate, normalization, fades and – with FFmpeg installed – click,
+   rumble and hiss filters in the inspector, then *Export*. The songs land in your music folder with the folder and
+   file patterns from Settings and can be opened in the Tag Editor from the sidebar's context menu.
+
+The raw recordings (one CAF file per side, which survives a crash or power cut) stay in
+`~/Music/MacRipper Recordings` until you move a recording to the Trash; the folder can be changed in
+Settings › General.
 
 ## Notifications
 
@@ -482,6 +530,8 @@ or make Xcode the default once: `sudo xcode-select -s /Applications/Xcode.app/Co
 - Audio CDs are read through the AIFF files macOS provides – there is no secure ripping / AccurateRip verification.
 - The 1:1 ISO needs read access to `/dev/rdiskN`; without it the image is re-mastered with `hdiutil`.
 - ARM's online CRC64 database for DVD identification is not used.
+- Vinyl & tapes is a prototype: recording has not been tested with many interfaces yet, and the restoration filters
+  are FFmpeg's general-purpose ones, not a dedicated declicker.
 - The Tag Editor identifies music by its tags, file names and lengths – there is no acoustic fingerprinting
   (AcoustID). Its list of loaded files is not kept when you quit the app; unsaved changes are lost.
 - The interface is in English; dates and numbers follow your region settings.

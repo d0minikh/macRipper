@@ -49,6 +49,9 @@ struct MacRipperCommands: Commands {
             Button("Tag Editor") { selection = .tagEditor }
                 .keyboardShortcut("3", modifiers: .command)
                 .disabled(selection == nil)
+            Button("Vinyl & Tapes") { selection = .analog }
+                .keyboardShortcut("4", modifiers: .command)
+                .disabled(selection == nil)
         }
         CommandGroup(after: .newItem) {
             Button("Add Music to Tag Editor…") {

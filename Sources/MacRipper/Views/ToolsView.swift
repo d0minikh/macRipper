@@ -99,10 +99,7 @@ private struct ToolCard: View {
                             if let v = tool.installedVersion { Text(v).foregroundStyle(.secondary) }
                             if tool.updateAvailable, let latest = tool.latestVersion {
                                 Text("Update to \(latest)")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(.orange.opacity(0.18), in: Capsule())
-                                    .foregroundStyle(.orange)
+                                    .badge(tint: .orange)
                             }
                         }
                         Text(tool.purpose).foregroundStyle(.secondary)
@@ -158,12 +155,12 @@ private struct ToolCard: View {
     }
 
     private var icon: String {
-        if !tool.isInstalled { return "xmark.octagon.fill" }
+        if !tool.isInstalled { return tool.optional ? "minus.circle.fill" : "xmark.octagon.fill" }
         return tool.updateAvailable ? "arrow.down.circle.fill" : "checkmark.seal.fill"
     }
 
     private var color: Color {
-        if !tool.isInstalled { return .red }
+        if !tool.isInstalled { return tool.optional ? .secondary : .red }
         return tool.updateAvailable ? .orange : .green
     }
 }

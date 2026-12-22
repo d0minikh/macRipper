@@ -170,6 +170,16 @@ struct AppConfig: Codable, Equatable {
     var audioCoverFromAppleMusic = true       // also search Apple Music (up to 3000 × 3000 px)
     var audioWaitWhenUnknown = true           // do not rip unknown CDs before the user identified them
 
+    // Analog recording
+    var analogRecordingsPath = "~/Music/MacRipper Recordings"
+    var analogDeviceUID = ""                  // empty = the first interface
+    var analogChannels = [0, 1]               // zero-based inputs of the interface
+    var analogSampleRate: Double = 96_000
+    var analogBitDepth = 24                   // 16, 24 or 32 (floating point)
+    var analogMonitor = false                 // play the input through the Mac's output
+    var analogAutoStopSeconds = 0             // stop after this much silence; 0 = never
+    var analogMedium: AnalogMedium = .lp
+
     // Data
     var dataImageFormat: DataImageFormat = .rawISO
 

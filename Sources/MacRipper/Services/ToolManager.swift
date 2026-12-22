@@ -16,6 +16,8 @@ final class ToolManager: ObservableObject {
         let name: String
         let purpose: String
         let source: Source
+        /// MacRipper works without it; only some options need it.
+        var optional = false
         var path: String?
         var installedVersion: String?
         var latestVersion: String?
@@ -55,9 +57,9 @@ final class ToolManager: ObservableObject {
             Tool(id: "handbrake", name: "HandBrakeCLI", purpose: "Transcodes video",
                  source: .brew(formula: "handbrake"), path: Tools.handbrakeCLI(cfg)),
             Tool(id: "ffmpeg", name: "FFmpeg", purpose: "Optional: FFmpeg transcoder and MP3 encoding",
-                 source: .brew(formula: "ffmpeg"), path: Tools.ffmpeg(cfg)),
+                 source: .brew(formula: "ffmpeg"), optional: true, path: Tools.ffmpeg(cfg)),
             Tool(id: "apprise", name: "Apprise", purpose: "Optional: Apprise notifications",
-                 source: .brew(formula: "apprise"), path: Tools.apprise),
+                 source: .brew(formula: "apprise"), optional: true, path: Tools.apprise),
             Tool(id: "afconvert", name: "afconvert", purpose: "Encodes audio CDs (part of macOS)",
                  source: .system, path: Tools.resolve("", name: "afconvert")),
         ]
@@ -195,7 +197,10 @@ final class ToolManager: ObservableObject {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        try RawIO.forEachChunk(handle.fileDescriptor, size: 1 << 20) { chunk in
+            hasher.update(bufferPointer: chunk)
+            return true
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 

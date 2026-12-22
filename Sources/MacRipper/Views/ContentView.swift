@@ -1,7 +1,14 @@
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case job(UUID), drives, tools, tagEditor, tagAlbum(UUID)
+    case job(UUID), drives, tools, tagEditor, tagAlbum(UUID), analog, recording(UUID)
+
+    var isAnalog: Bool {
+        switch self {
+        case .analog, .recording: true
+        default: false
+        }
+    }
 
     var isTagEditor: Bool {
         switch self {
@@ -18,6 +25,7 @@ struct ContentView: View {
     @EnvironmentObject var tools: ToolManager
     @EnvironmentObject var configStore: ConfigStore
     @EnvironmentObject var tagEditor: TagEditor
+    @EnvironmentObject var studio: AnalogStudio
     @ViewState private var selection: SidebarItem? = .drives
     @ViewState private var showLog = false
     @ViewState private var confirmAbandon = false
@@ -26,6 +34,9 @@ struct ContentView: View {
     /// Albums selected in the Tag Editor's cover grid; the inspector edits them together.
     @ViewState private var tagAlbumSelection: Set<UUID> = []
     @ViewState private var tagSheet: TagSheet?
+    /// Tracks selected in the recording editor; the inspector edits a single one.
+    @ViewState private var analogSelection: Set<UUID> = []
+    @ViewState private var analogSheet: AnalogSheet?
     @ViewState private var windowWidth: CGFloat = .infinity
     @SceneStorage("showInspector") private var showInspector = true
     #if DEBUG
@@ -40,6 +51,11 @@ struct ContentView: View {
     }
 
     private var selectedJob: Job? { selectedJobID.flatMap(manager.job) }
+
+    private var selectedRecordingID: UUID? {
+        if case .recording(let id) = selection, studio.recording(id) != nil { return id }
+        return nil
+    }
 
     private var selectedAlbum: LibraryAlbum? {
         if case .tagAlbum(let id) = selection { return tagEditor.album(id) }
@@ -73,6 +89,7 @@ struct ContentView: View {
         // slides in or out.
         ZStack(alignment: .trailing) {
             splitView
+                .modifier(AnalogNavigation(selection: $selection))
             inspector
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
@@ -82,10 +99,13 @@ struct ContentView: View {
     @ViewBuilder private var inspector: some View {
         if showInspector {
             InspectorPanel(jobID: selectedJobID, tagAlbumIDs: tagScopeAlbums.map(\.id), tagSelection: tagSelection,
-                           tagSheet: $tagSheet,
+                           tagSheet: $tagSheet, recordingID: selectedRecordingID, analogSelection: analogSelection,
+                           analogSheet: $analogSheet,
                            placeholder: selection?.isTagEditor == true
                                ? "Select one or more albums to see and edit their tags."
-                               : "Select a job to see and edit its details.")
+                               : selection?.isAnalog == true
+                                   ? "Select a recording to edit its tags and export settings."
+                                   : "Select a job to see and edit its details.")
                 .frame(width: Self.panelWidth)
                 .padding(.trailing, 10)
                 .padding(.bottom, 10)
@@ -112,12 +132,18 @@ struct ContentView: View {
                 }
                 .scrollContentBackground(.hidden)
                 .background {
-                    PageBackdrop(job: selectedJob, cover: selectedAlbum.flatMap { tagEditor.summary($0).cover },
-                                 tint: selection?.isTagEditor == true ? DiscType.audioCD.tint : nil)
+                    PageBackdrop(job: selectedJob,
+                                 cover: selectedAlbum.flatMap { tagEditor.summary($0).cover }
+                                     ?? selectedRecordingID.flatMap { studio.recording($0)?.cover },
+                                 tint: selection?.isTagEditor == true ? DiscType.audioCD.tint
+                                     : selection?.isAnalog == true ? .orange : nil)
                         .backgroundExtensionEffect()
                 }
                 .sheet(item: $tagSheet) { sheet in
                     tagSheetView(sheet).environmentObject(tagEditor)
+                }
+                .sheet(item: $analogSheet) { sheet in
+                    analogSheetView(sheet).environmentObject(studio)
                 }
                 .animation(.smooth(duration: 0.3), value: showInspector)
                 .toolbar { toolbarContent }
@@ -140,6 +166,7 @@ struct ContentView: View {
             confirmAbandon = false
             tagSelection = []
             tagAlbumSelection = []
+            analogSelection = []
         }
         .onChange(of: tagEditor.albums.map(\.id)) { _, ids in
             // Leave an album's page when its files are removed from the Tag Editor.
@@ -164,6 +191,9 @@ struct ContentView: View {
         let env = ProcessInfo.processInfo.environment
         if env["MACRIPPER_SETTINGS_TAB"] != nil { openSettings() }
         if let panel = env["MACRIPPER_INSPECTOR"] { showInspector = panel == "1" }
+        if let paths = env["MACRIPPER_ANALOG_IMPORT"] {
+            Task { await studio.importFiles(paths.split(separator: ":").map { URL(fileURLWithPath: String($0)) }) }
+        }
         if let width = Double(env["MACRIPPER_WINDOW_WIDTH"] ?? "") {
             // After the window restored its saved frame and minimum size.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -175,6 +205,11 @@ struct ContentView: View {
         }
         switch env["MACRIPPER_SELECT"] {
         case "tools": selection = .tools
+        case "analog": selection = .analog
+        case "recording":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if let first = studio.sortedRecordings.first { selection = .recording(first.id) }
+            }
         case "tags": selection = .tagEditor
         case "tagalbum":
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
@@ -212,6 +247,9 @@ struct ContentView: View {
         }
         if showsUpdateAll {
             toolsToolbar
+        }
+        if let id = selectedRecordingID {
+            recordingToolbar(id)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             pageButton
@@ -276,6 +314,10 @@ struct ContentView: View {
             Button { tagEditor.chooseAndAdd() } label: { Label("Add Music", systemImage: "plus") }
                 .help("Add songs or album folders to the Tag Editor (⌘O)")
                 .disabled(tagEditor.loading != nil)
+        case .analog, .recording:
+            Button { studio.chooseAndImport() } label: { Label("Import Audio Files", systemImage: "plus") }
+                .help("Make a recording from audio files of whole record or tape sides")
+                .disabled(studio.importing != nil)
         default:
             Button { monitor.refresh() } label: { Label("Refresh Drives", systemImage: "arrow.clockwise") }
                 .help("Look for optical drives again")
@@ -321,6 +363,38 @@ struct ContentView: View {
     }
 
     @ToolbarContentBuilder
+    private func recordingToolbar(_ id: UUID) -> some ToolbarContent {
+        let exporting = studio.exporting[id] != nil
+        let recording = studio.recording(id)
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { analogSheet = .lookup(id) } label: {
+                Label("Look Up on MusicBrainz", systemImage: "magnifyingglass")
+            }
+            .help("Find the album on MusicBrainz and take over its tags")
+            Button { studio.export(id) } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                .buttonStyle(.glassProminent)
+                .help("Save the tracks as tagged music files")
+                .disabled(exporting || recording?.trackCount == 0)
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                studio.appendTarget = id
+                selection = .analog
+            } label: {
+                Label("Record Next Side", systemImage: "record.circle")
+            }
+            .help("Record the next side of this record or tape")
+            .disabled(studio.isRecording)
+            Button {
+                if let recording { NSWorkspace.shared.activateFileViewerSelecting([recording.folder]) }
+            } label: { Label("Show in Finder", systemImage: "folder") }
+                .help("Show the recorded audio in Finder")
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+    }
+
+    @ToolbarContentBuilder
     private var tagLibraryToolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Button { Task { await tagEditor.save(tagEditor.modifiedIDs) } } label: {
@@ -346,8 +420,25 @@ struct ContentView: View {
             TagAlbumView(albumID: id, selection: $tagSelection, sheet: $tagSheet).id(id)
         case .tagAlbum:
             TagLibraryView(selection: $selection, albumSelection: $tagAlbumSelection)
+        case .analog:
+            AnalogRecorderView(selection: $selection)
+        case .recording(let id) where studio.recording(id) != nil:
+            AnalogEditorView(recordingID: id, selection: $analogSelection, sheet: $analogSheet).id(id)
+        case .recording:
+            AnalogRecorderView(selection: $selection)
         default:
             DrivesView(selection: $selection)
+        }
+    }
+
+    @ViewBuilder
+    private func analogSheetView(_ sheet: AnalogSheet) -> some View {
+        switch sheet {
+        case .lookup(let id): AnalogLookupSheet(recordingID: id)
+        case .detect(let id, let side): DetectTracksSheet(recordingID: id, sideID: side)
+        case .covers(let id):
+            CoverPickerSheet(load: { await studio.coverCandidates(for: id) },
+                             use: { try await studio.useCover($0, for: id) })
         }
     }
 
@@ -361,6 +452,33 @@ struct ContentView: View {
             CoverPickerSheet(load: { await tagEditor.coverCandidates(for: ids) },
                              use: { try await tagEditor.useCover($0, for: ids) })
         }
+    }
+}
+
+/// Opens recordings and the recorder when the studio asks for it, and shows its messages.
+private struct AnalogNavigation: ViewModifier {
+    @Binding var selection: SidebarItem?
+    @EnvironmentObject var studio: AnalogStudio
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: studio.openRequest) { _, id in
+                guard let id else { return }
+                selection = .recording(id)
+                studio.openRequest = nil
+            }
+            .onChange(of: studio.openRecorder) { _, open in
+                guard open else { return }
+                selection = .analog
+                studio.openRecorder = false
+            }
+            .onChange(of: studio.recordings.map(\.id)) { _, ids in
+                if case .recording(let id) = selection, !ids.contains(id) { selection = .analog }
+            }
+            .alert(studio.notice ?? "", isPresented: Binding(get: { studio.notice != nil },
+                                                             set: { if !$0 { studio.notice = nil } })) {
+                Button("OK") {}
+            }
     }
 }
 
@@ -382,7 +500,9 @@ private struct LibrarySidebar: View {
     @EnvironmentObject var monitor: DiscMonitor
     @EnvironmentObject var tools: ToolManager
     @EnvironmentObject var tagEditor: TagEditor
+    @EnvironmentObject var studio: AnalogStudio
     @ViewState private var confirmClear = false
+    @ViewState private var confirmDelete: AnalogRecording?
 
     var body: some View {
         List(selection: $selection) {
@@ -393,6 +513,9 @@ private struct LibrarySidebar: View {
                 Label("Tag Editor", systemImage: "tag")
                     .badge(tagEditor.modifiedCount)
                     .tag(SidebarItem.tagEditor)
+                Label("Vinyl & Tapes", systemImage: "waveform.badge.mic")
+                    .badge(studio.isRecording ? Text("REC").foregroundStyle(.red) : nil)
+                    .tag(SidebarItem.analog)
                 Label("Tools", systemImage: "wrench.and.screwdriver")
                     .badge(tools.updatesAvailable)
                     .tag(SidebarItem.tools)
@@ -413,6 +536,28 @@ private struct LibrarySidebar: View {
                         TagAlbumRow(summary: entry.summary)
                             .tag(SidebarItem.tagAlbum(entry.album.id))
                             .contextMenu { TagAlbumMenu(albums: [entry.album]) }
+                    }
+                }
+            }
+            if !studio.recordings.isEmpty {
+                Section("Recordings") {
+                    ForEach(studio.sortedRecordings) { recording in
+                        RecordingRow(recording: recording)
+                            .tag(SidebarItem.recording(recording.id))
+                            .contextMenu {
+                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([recording.folder]) }
+                                if !recording.exportedFolder.isEmpty {
+                                    Button("Show Exported Files") {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: recording.exportedFolder)])
+                                    }
+                                    Button("Open in Tag Editor") {
+                                        Task { await tagEditor.add([URL(fileURLWithPath: recording.exportedFolder)]) }
+                                        selection = .tagEditor
+                                    }
+                                }
+                                Divider()
+                                Button("Move to Trash…", role: .destructive) { confirmDelete = recording }
+                            }
                     }
                 }
             }
@@ -437,10 +582,17 @@ private struct LibrarySidebar: View {
         .listStyle(.sidebar)
         // Songs and folders dropped onto the sidebar go to the Tag Editor, which opens if it is not shown.
         .musicDropTarget { if selection?.isTagEditor != true { selection = .tagEditor } }
+        .confirmationDialog("Move “\(confirmDelete?.displayTitle ?? "")” to the Trash?",
+                            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                            presenting: confirmDelete) { recording in
+            Button("Move to Trash", role: .destructive) { studio.delete(recording.id) }
+        } message: { recording in
+            Text("The recorded audio (\(AnalogFormat.time(recording.duration))) and the track list are moved to the Trash. Exported music files are kept.")
+        }
         .confirmationDialog("Clear the job history?", isPresented: $confirmClear) {
             Button("Clear History", role: .destructive) { manager.clearHistory() }
         } message: {
-            Text("Finished, failed and abandoned jobs are removed. Ripped files and logs are kept.")
+            Text("Finished, failed and abandoned jobs are removed together with their logs. Ripped files are kept.")
         }
     }
 
@@ -529,10 +681,7 @@ struct StatusBadge: View {
     let status: JobStatus
     var body: some View {
         Text(status.label)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(status.tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(status.tint)
+            .badge(tint: status.tint)
     }
 }
 

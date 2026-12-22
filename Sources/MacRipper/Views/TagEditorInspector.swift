@@ -278,7 +278,7 @@ private struct TagArtworkPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if covers.count > 1 {
                         Text("These songs have different covers; a new cover replaces all of them.")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.orange.asText)
                     }
                     Text("Drop an image onto the cover to use it for \(songsSelected && ids.count == 1 ? "this song" : scope).")
                         .foregroundStyle(.secondary)
@@ -292,7 +292,7 @@ private struct TagArtworkPanel: View {
                     LabeledContent("Source", value: cover.source)
                     if min(cover.width, cover.height) < 1000 {
                         Label("Low resolution – look for a larger cover", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.orange.asText)
                     }
                 }
             }
@@ -411,10 +411,10 @@ private struct TagFileForm: View {
                     Label("Saving…", systemImage: "arrow.down.doc")
                 } else if modified.isEmpty {
                     Label("Saved – the files match the tags shown", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Color.green.asText)
                 } else {
                     Label("\(modified.count) file\(modified.count == 1 ? " has" : "s have") unsaved changes", systemImage: "circle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.orange.asText)
                     Button("Revert Changes") { editor.revert(modified.map(\.id)) }
                 }
                 ForEach(tracks.filter { $0.error != nil }) { track in

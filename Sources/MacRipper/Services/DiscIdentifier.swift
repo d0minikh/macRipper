@@ -34,13 +34,19 @@ enum DiscIdentifier {
                   let start = xml.range(of: "<di:name>"),
                   let end = xml.range(of: "</di:name>", range: start.upperBound..<xml.endIndex)
             else { continue }
-            let name = String(xml[start.upperBound..<end.lowerBound])
+            let name = decodeEntities(String(xml[start.upperBound..<end.lowerBound]))
                 .replacingOccurrences(of: " - Blu-ray", with: "")
                 .replacingOccurrences(of: "Blu-ray", with: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !name.isEmpty { return name }
         }
         return nil
+    }
+
+    /// "Fast &amp; Furious" → "Fast & Furious". Text that is not valid XML is returned as it is.
+    static func decodeEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        return CFXMLCreateStringByUnescapingEntities(nil, text as CFString, nil) as String? ?? text
     }
 
     /// Turns labels like "THE_MATRIX_DISC_1_WS" into a search friendly "The Matrix".

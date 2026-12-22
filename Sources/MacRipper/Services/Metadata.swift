@@ -177,17 +177,12 @@ enum Metadata {
         .filter { year.isEmpty || $0.year == year || $0.year.isEmpty }
     }
 
-    /// ARM style identification: search the cleaned label, retrying with fewer words.
-    static func identifyVideo(label: String, config: AppConfig) async -> VideoSearchResult? {
+    /// ARM style identification: search the cleaned label, retrying with fewer words. An error (offline, no or a wrong
+    /// API key) ends the search: a shorter query fails the same way, and every attempt would delay the rip.
+    static func identifyVideo(label: String, config: AppConfig) async throws -> VideoSearchResult? {
         var words = DiscIdentifier.cleanLabel(label).split(separator: " ").map(String.init)
         while !words.isEmpty {
-            do {
-                if let hit = try await searchVideo(words.joined(separator: " "), config: config).first { return hit }
-            } catch is URLError {
-                // Offline or the service does not answer: a shorter query fails the same way, and every attempt
-                // would wait for its timeout before the rip starts.
-                return nil
-            } catch {}
+            if let hit = try await searchVideo(words.joined(separator: " "), config: config).first { return hit }
             words.removeLast()
         }
         return nil
@@ -393,14 +388,12 @@ enum Metadata {
         return url
     }
 
-    static func downloadImage(_ urlString: String, to dest: URL) async {
-        guard let url = webURL(urlString) else { return }
-        var req = URLRequest(url: url, timeoutInterval: 30)
-        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        if let (data, resp) = try? await URLSession.shared.data(for: req),
-           (resp as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty {
-            try? data.write(to: dest)
-        }
+    /// Saves a poster. Like covers, it is loaded over HTTPS only, has a size limit and must really be an image.
+    static func downloadImage(_ urlString: String, to dest: URL) async throws {
+        guard let url = CoverArt.httpsURL(urlString) else { throw MetadataError.badResponse("not a web address") }
+        let data = try await CoverArt.fetch(url, timeout: 30)
+        guard CoverArt.imageInfo(data) != nil else { throw MetadataError.badResponse("not an image") }
+        try data.write(to: dest, options: .atomic)
     }
 }
 

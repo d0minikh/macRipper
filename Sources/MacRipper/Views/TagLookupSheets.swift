@@ -11,6 +11,8 @@ struct ReleaseLookupSheet: View {
     @ViewState private var results: [AudioRelease] = []
     @ViewState private var error: String?
     @ViewState private var searching = false
+    @ViewState private var searched = ""       // the query the results belong to
+    @ViewState private var searchTask: Task<Void, Never>?
     @ViewState private var loadingRelease: String?
     @ViewState private var release: AudioRelease?
     @ViewState private var mapping: [UUID: ReleaseTrackRef] = [:]
@@ -67,7 +69,7 @@ struct ReleaseLookupSheet: View {
             }
             .overlay {
                 if searching { ProgressView() }
-                else if results.isEmpty, !query.isEmpty { ContentUnavailableView.search(text: query) }
+                else if results.isEmpty, !searched.isEmpty { ContentUnavailableView.search(text: searched) }
             }
             HStack {
                 Spacer()
@@ -160,12 +162,17 @@ struct ReleaseLookupSheet: View {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         searching = true
         error = nil
-        Task {
+        searchTask?.cancel()
+        searchTask = Task {
             do {
-                results = try await Metadata.searchReleasesForFiles(query, trackCount: ids.count)
-                if results.isEmpty { error = "No matching releases" }
+                let found = try await Metadata.searchReleasesForFiles(query, trackCount: ids.count)
+                guard !Task.isCancelled else { return }
+                results = found
+                searched = query
             } catch {
+                guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
+                searched = ""
             }
             searching = false
         }
@@ -221,6 +228,8 @@ struct SongLookupSheet: View {
     @ViewState private var results: [RecordingMatch] = []
     @ViewState private var error: String?
     @ViewState private var searching = false
+    @ViewState private var searched = ""       // the title the results belong to
+    @ViewState private var searchTask: Task<Void, Never>?
     @ViewState private var applying: String?
     @ViewState private var useCover = true
 
@@ -259,7 +268,7 @@ struct SongLookupSheet: View {
             }
             .overlay {
                 if searching { ProgressView() }
-                else if results.isEmpty, !title.isEmpty { ContentUnavailableView.search(text: title) }
+                else if results.isEmpty, !searched.isEmpty { ContentUnavailableView.search(text: searched) }
             }
             HStack {
                 Toggle("Use the album's cover", isOn: $useCover)
@@ -282,16 +291,21 @@ struct SongLookupSheet: View {
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         searching = true
         error = nil
-        Task {
+        searchTask?.cancel()
+        searchTask = Task {
             do {
-                results = try await Metadata.searchRecordings(title: title, artist: artist, album: album)
-                if results.isEmpty, !album.isEmpty {
+                var found = try await Metadata.searchRecordings(title: title, artist: artist, album: album)
+                if found.isEmpty, !album.isEmpty {
                     // The album name in the file is often slightly different; try once more without it.
-                    results = try await Metadata.searchRecordings(title: title, artist: artist)
+                    found = try await Metadata.searchRecordings(title: title, artist: artist)
                 }
-                if results.isEmpty { error = "No matching songs" }
+                guard !Task.isCancelled else { return }
+                results = found
+                searched = title
             } catch {
+                guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
+                searched = ""
             }
             searching = false
         }

@@ -43,22 +43,9 @@ struct DataRipper {
                          onProgress: @escaping @Sendable (Double) -> Void) async throws {
         log?.write("Copying \(raw) → \(output.path) (\(size.formatted(.byteCount(style: .file))))")
         let copy = Task.detached(priority: .utility) {
-            guard let input = FileHandle(forReadingAtPath: raw) else { throw RipError.failed("Cannot open \(raw)") }
-            defer { try? input.close() }
-            guard FileManager.default.createFile(atPath: output.path, contents: nil) else {
-                throw RipError.failed("Cannot create \(output.path)")
-            }
-            let out = try FileHandle(forWritingTo: output)
-            defer { try? out.close() }
-            let chunk = 2048 * 512
-            var copied: Int64 = 0
             var lastReport = Date.distantPast
-            while true {
+            try Self.copyBytes(from: raw, to: output) { copied in
                 if runner.cancelled || Task.isCancelled { throw CancellationError() }
-                let data = try input.read(upToCount: chunk) ?? Data()
-                if data.isEmpty { break }
-                try out.write(contentsOf: data)
-                copied += Int64(data.count)
                 if size > 0, Date().timeIntervalSince(lastReport) > 0.5 {
                     lastReport = Date()
                     onProgress(Double(copied) / Double(size))
@@ -71,6 +58,27 @@ struct DataRipper {
             // A half-written image looks like a finished one in the Finder.
             try? FileManager.default.removeItem(at: output)
             throw error
+        }
+    }
+
+    /// Copies a device or file in 1 MB steps with constant memory use, whatever its size. `step` receives the number
+    /// of bytes copied so far after each of them; throwing from it stops the copy.
+    static func copyBytes(from path: String, to output: URL, step: (Int64) throws -> Void) throws {
+        guard let input = FileHandle(forReadingAtPath: path) else { throw RipError.failed("Cannot open \(path)") }
+        defer { try? input.close() }
+        guard FileManager.default.createFile(atPath: output.path, contents: nil) else {
+            throw RipError.failed("Cannot create \(output.path)")
+        }
+        let out = try FileHandle(forWritingTo: output)
+        defer { try? out.close() }
+        var copied: Int64 = 0
+        try step(copied)
+        // Raw devices can only be read in whole sectors.
+        try RawIO.forEachChunk(input.fileDescriptor, size: 2048 * 512) { chunk in
+            try RawIO.write(out.fileDescriptor, chunk)
+            copied += Int64(chunk.count)
+            try step(copied)
+            return true
         }
     }
 }

@@ -7,7 +7,7 @@ import SwiftUI
 /// - MACRIPPER_SNAPSHOT=/path/prefix writes PNG snapshots of the app's windows; MACRIPPER_SNAPSHOT_SCROLL=<points>
 ///   scrolls them down first.
 /// - MACRIPPER_RIP_PRESENT=1 starts jobs for discs that were already inserted at launch.
-/// - MACRIPPER_SELECT=tools|history|tags|tagalbum|tagall opens the Tools section, the newest history job, the Tag Editor,
+/// - MACRIPPER_SELECT=tools|history|tags|tagalbum|tagall|analog|recording opens the Tools section, the newest history job, the Tag Editor,
 ///   its first album, or the Tag Editor with all albums selected on launch.
 /// - MACRIPPER_TAG_FILES=<path>[:<path>…] adds these files or folders to the Tag Editor.
 /// - MACRIPPER_TAG_INSPECTOR_WINDOW=info|artwork|file shows the Tag Editor inspector of the first album in a plain window;
@@ -16,6 +16,7 @@ import SwiftUI
 /// - MACRIPPER_CLEAR_HISTORY=<seconds> clears the job history after the given delay.
 /// - MACRIPPER_INSPECTOR_WINDOW=info|artwork|file shows the inspector of the newest job in a plain window
 ///   (window snapshots cannot capture the Liquid Glass inspector column).
+/// - MACRIPPER_ANALOG_IMPORT=<path>[:<path>…] imports these audio files as a vinyl recording and opens it.
 /// - MACRIPPER_INSPECTOR=0|1 hides or shows the inspector panel on launch.
 /// - MACRIPPER_SETTINGS_TAB=<tab> opens Settings on that tab (general, video, audio, metadata, notifications, advanced).
 /// - MACRIPPER_WINDOW_WIDTH=<points> resizes the main window on launch.

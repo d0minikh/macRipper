@@ -12,7 +12,7 @@ fi
 # Keep in sync with the build settings in MacRipper.xcodeproj.
 BUNDLE_ID="de.macripper.macRipper"
 MARKETING_VERSION="1.0.0"
-BUILD_NUMBER="5"
+BUILD_NUMBER="6"
 DEPLOYMENT_TARGET="26.0"
 
 swift build -c release
@@ -32,5 +32,6 @@ sed -e "s/\$(PRODUCT_NAME)/MacRipper/" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
-codesign --force --sign - "$APP"
+# Hardened runtime, like the Xcode build: other programs cannot inject code into the app.
+codesign --force --options runtime --sign - --entitlements Config/MacRipper.entitlements "$APP"
 echo "Built: $PWD/$APP"

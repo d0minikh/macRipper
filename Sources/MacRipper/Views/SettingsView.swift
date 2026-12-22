@@ -54,6 +54,29 @@ private struct NoInitialFocus: NSViewRepresentable {
     }
 }
 
+/// Shown above the fields for keys and tokens while the Keychain does not cooperate.
+private struct KeychainNotice: View {
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        if let problem = store.keychainProblem {
+            Section {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(problem == .reading
+                         ? "MacRipper could not read its keys and tokens from the Keychain. What you enter now is only kept until you quit."
+                         : "MacRipper could not save its keys and tokens in the Keychain.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Try Again") {
+                        if problem == .reading { store.readKeychain() } else { store.rewriteKeychain() }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private struct PathField: View {
     let title: String
     @Binding var path: String
@@ -109,6 +132,7 @@ private struct GeneralSettings: View {
                 PathField(title: "Finished videos", path: $store.config.completedPath)
                 PathField(title: "Music", path: $store.config.musicPath)
                 PathField(title: "ISO images", path: $store.config.dataPath)
+                PathField(title: "Vinyl & tape recordings", path: $store.config.analogRecordingsPath)
             }
         }
         .formStyle(.grouped)
@@ -530,6 +554,7 @@ private struct MetadataSettings: View {
     @EnvironmentObject var store: ConfigStore
     var body: some View {
         Form {
+            KeychainNotice()
             Section("Video") {
                 Toggle("Identify titles automatically", isOn: $store.config.getVideoTitle)
                 Picker("Provider", selection: $store.config.metadataProvider) {
@@ -552,6 +577,7 @@ private struct NotificationSettings: View {
 
     var body: some View {
         Form {
+            KeychainNotice()
             Section("Notify Me When") {
                 ForEach(NotificationEvent.allCases) { event in
                     Toggle(event.label, isOn: $store.config[dynamicMember: event.isEnabledKeyPath])
@@ -728,9 +754,11 @@ private struct VariableHelp: View {
 
 private struct AdvancedSettings: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var webServer: WebServer
     @ViewState private var confirmReset = false
     var body: some View {
         Form {
+            KeychainNotice()
             Section {
                 PathField(title: "makemkvcon", path: $store.config.makemkvconPath, directory: false)
                 PathField(title: "HandBrakeCLI", path: $store.config.handbrakeCLIPath, directory: false)
@@ -753,7 +781,12 @@ private struct AdvancedSettings: View {
                 Toggle("Enable web interface", isOn: $store.config.webServerEnabled)
                 Toggle("Allow access from other devices", isOn: $store.config.webServerAllowRemote)
                     .disabled(!store.config.webServerEnabled)
-                TextField("Port", value: $store.config.webServerPort, format: .number.grouping(.never))
+                // Ports below 1024 are reserved for the system.
+                TextField("Port", value: $store.config.webServerPort.clamped(to: 1024...65535),
+                          format: .number.grouping(.never))
+                if store.config.webServerEnabled, let problem = webServer.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.red.asText)
+                }
                 if store.config.webServerEnabled, let url = store.config.webInterfaceURL {
                     LabeledContent("Address") {
                         HStack {
@@ -774,7 +807,7 @@ private struct AdvancedSettings: View {
                     ExperimentalBadge()
                 }
             } footer: {
-                Text("The web interface is experimental and may not work as expected. Every request needs the access token, which is part of the link. Without “Allow access from other devices” the interface is only reachable on this Mac.")
+                Text("The web interface is experimental and may not work as expected. Every request needs the access token, which is part of the link. Without “Allow access from other devices” the interface is only reachable on this Mac. The connection is not encrypted (plain HTTP), so allow other devices only in a network you trust.")
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -795,7 +828,7 @@ private struct ExperimentalBadge: View {
         Text("Experimental")
             .font(.caption2.weight(.semibold))
             .textCase(.uppercase)
-            .foregroundStyle(.orange)
+            .foregroundStyle(Color.orange.asText)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(.orange.opacity(0.15), in: Capsule())

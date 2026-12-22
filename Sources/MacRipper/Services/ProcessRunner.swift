@@ -59,7 +59,7 @@ final class ProcessRunner: @unchecked Sendable {
         }
         if alreadyCancelled { throw CancellationError() }
 
-        let collector = OutputCollector(onLine: onLine, log: log)
+        let collector = OutputCollector(onLine: onLine, log: log, secrets: secrets)
 
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
@@ -87,9 +87,13 @@ final class ProcessRunner: @unchecked Sendable {
                 finished.enter()
                 // A GCD thread, not a task: the blocking read lasts as long as the tool runs (hours for an encode)
                 // and must not hold one of the few threads of Swift's cooperative pool.
+                // RawIO returns each piece of output as soon as the tool prints it, so progress is shown live.
                 let output = pipe.fileHandleForReading
                 DispatchQueue.global(qos: .utility).async {
-                    while let data = try? output.read(upToCount: 64 * 1024), !data.isEmpty { collector.feed(data) }
+                    _ = try? RawIO.forEachChunk(output.fileDescriptor, size: 64 * 1024) { chunk in
+                        collector.feed(chunk)
+                        return true
+                    }
                     finished.leave()
                 }
                 finished.notify(queue: .global(qos: .utility)) { cont.resume() }
@@ -114,52 +118,62 @@ final class ProcessRunner: @unchecked Sendable {
     /// The command line as written to the log: secrets masked, arguments with spaces quoted.
     static func loggedArguments(_ arguments: [String], redacting secrets: Set<String>) -> String {
         arguments.map { argument in
-            if secrets.contains(argument) { return "••••••" }
+            if secrets.contains(argument) { return mask }
             return argument.contains(" ") ? "\"\(argument)\"" : argument
         }
         .joined(separator: " ")
     }
+
+    static let mask = "••••••"
 }
 
-private final class OutputCollector: @unchecked Sendable {
+/// Splits a tool's output into lines.
+final class OutputCollector: @unchecked Sendable {
     private let lock = NSLock()
-    private var buffer = Data()
+    private var line: [UInt8] = []   // the line that is still being printed
+    private let secrets: [String]
     private(set) var output = ""
     private(set) var lastLines: [String] = []
     let onLine: ((String) -> Void)?
     let log: JobLogger?
 
-    init(onLine: ((String) -> Void)?, log: JobLogger?) {
+    /// `secrets` are masked in every line: tools like Apprise repeat the address they were given in their messages.
+    init(onLine: ((String) -> Void)?, log: JobLogger?, secrets: Set<String> = []) {
         self.onLine = onLine
         self.log = log
+        // The longest first, in case one secret is part of another.
+        self.secrets = secrets.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
     }
 
-    func feed(_ data: Data) {
+    /// Only the new bytes are searched for line ends, however long the current line already is.
+    func feed(_ chunk: UnsafeRawBufferPointer) {
         lock.lock(); defer { lock.unlock() }
-        buffer.append(data)
-        // Walk the chunk once and drop the consumed part at the end; removing every line from the front
-        // would copy the rest of the buffer for each of the hundreds of lines in a chunk.
-        var start = buffer.startIndex
-        var i = start
-        while i < buffer.endIndex {
-            let byte = buffer[i]
-            if byte == 0x0A || byte == 0x0D {
-                if i > start { emit(String(decoding: buffer[start..<i], as: UTF8.self)) }
-                start = buffer.index(after: i)
-            }
-            i = buffer.index(after: i)
+        var start = 0
+        for i in 0..<chunk.count where chunk[i] == 0x0A || chunk[i] == 0x0D {
+            line.append(contentsOf: chunk[start..<i])
+            finishLine()
+            start = i + 1
         }
-        if start > buffer.startIndex { buffer.removeSubrange(buffer.startIndex..<start) }
+        line.append(contentsOf: chunk[start..<chunk.count])
+        // Output without line ends (binary data) must not grow without limit.
+        if line.count > Self.maxLineBytes { finishLine() }
     }
 
     func flush() {
         lock.lock(); defer { lock.unlock() }
-        if !buffer.isEmpty { emit(String(decoding: buffer, as: UTF8.self)); buffer.removeAll() }
+        finishLine()
+    }
+
+    private func finishLine() {
+        guard !line.isEmpty else { return }
+        emit(String(decoding: line, as: UTF8.self))
+        line.removeAll(keepingCapacity: true)
     }
 
     private func emit(_ line: String) {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        var trimmed = line.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        for secret in secrets { trimmed = trimmed.replacingOccurrences(of: secret, with: ProcessRunner.mask) }
         lastLines.append(trimmed)
         if lastLines.count > 20 { lastLines.removeFirst() }
         // Progress lines arrive many times per second during long encodes; keep them out of memory and logs.
@@ -173,6 +187,7 @@ private final class OutputCollector: @unchecked Sendable {
     }
 
     static let maxOutputBytes = 32 * 1024 * 1024
+    static let maxLineBytes = 1024 * 1024
 
     /// Progress lines would flood the job log, so they are only passed to the callback.
     static func isProgressNoise(_ line: String) -> Bool {

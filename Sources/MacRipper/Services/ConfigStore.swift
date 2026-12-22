@@ -10,13 +10,25 @@ final class ConfigStore: ObservableObject {
     /// False until the Keychain has been read. Reading can show a permission dialog (e.g. after an
     /// update of an ad-hoc signed build), so it runs in the background and never blocks the UI.
     @Published private(set) var secretsLoaded = false
-    private var cancellable: AnyCancellable?
-    private var savedSecrets: [String: String] = [:]
-    private let keychainQueue = DispatchQueue(label: "MacRipper.keychain")
+    /// Set when the Keychain could not be read or written; Settings shows it.
+    @Published private(set) var keychainProblem: KeychainProblem?
+    enum KeychainProblem: Equatable { case reading, writing }
 
-    init() {
+    private var cancellable: AnyCancellable?
+    /// What the Keychain holds; nil when that is unknown after a failed write, so the next change writes again.
+    private var savedSecrets: [String: String]? = [:]
+    /// Secrets still in an older config.json. They stay there until the Keychain has them.
+    private var fileSecrets: [String: String] = [:]
+    private let keychainQueue = DispatchQueue(label: "MacRipper.keychain")
+    private let loadSecrets: @Sendable () -> [String: String]?
+    private let storeSecrets: @Sendable ([String: String]) -> Bool
+
+    /// Tests pass their own `load` and `store` to simulate a locked Keychain. `load` returns nil when reading failed.
+    init(load: @escaping @Sendable () -> [String: String]? = { SecretStore.load() },
+         store: @escaping @Sendable ([String: String]) -> Bool = { SecretStore.save($0) }) {
+        loadSecrets = load
+        storeSecrets = store
         var cfg = AppConfig()
-        var fileSecrets: [String: String] = [:]
         if let data = try? Data(contentsOf: AppPaths.configFile), let stored = try? AppConfig.decodeMerged(from: data) {
             cfg = stored
             fileSecrets = stored.secrets.filter { !$0.value.isEmpty }
@@ -28,22 +40,46 @@ final class ConfigStore: ObservableObject {
             .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
             .sink { [weak self] cfg in self?.save(cfg) }
 
+        readKeychain()
+    }
+
+    /// Reads the secrets; also called by the button Settings shows after a failure.
+    func readKeychain() {
+        guard !secretsLoaded else { return }
+        let load = loadSecrets
         Task.detached(priority: .userInitiated) {
-            let keychain = SecretStore.load()
-            await MainActor.run { self.secretsLoaded(keychain, migrating: fileSecrets) }
+            let keychain = load()
+            await MainActor.run { self.received(keychain) }
         }
     }
 
-    private func secretsLoaded(_ keychain: [String: String], migrating fileSecrets: [String: String]) {
+    private func received(_ keychain: [String: String]?) {
+        guard !secretsLoaded else { return }
+        guard let keychain else {
+            // Access was denied or the Keychain is locked. What it holds is unknown, so nothing may be written over it:
+            // `secretsLoaded` stays false, which keeps `save` away from it and the web interface from making a new token.
+            keychainProblem = .reading
+            return
+        }
+        keychainProblem = nil
         savedSecrets = keychain
         // Fill only fields the user has not typed into while the Keychain was being read.
         for (key, value) in keychain where !value.isEmpty {
             if let path = AppConfig.secretKeys[key], config[keyPath: path].isEmpty { config[keyPath: path] = value }
         }
         secretsLoaded = true
-        // Secrets still in an older config.json move to the Keychain.
-        if !fileSecrets.isEmpty { save(config) }
+        // Secrets still in an older config.json and keys typed in the meantime move to the Keychain.
+        if !fileSecrets.isEmpty || config.secrets.contains(where: { $0.value != keychain[$0.key] ?? "" }) { save(config) }
+        fileSecrets = [:]
     }
+
+    private func keychainWritten(_ success: Bool) {
+        if !success { savedSecrets = nil }
+        keychainProblem = success ? nil : .writing
+    }
+
+    /// Tries again to save the secrets after a failure.
+    func rewriteKeychain() { save(config) }
 
     /// Writes pending changes now. Saving is debounced and the Keychain is written in the background, so a
     /// change made right before quitting would be lost otherwise.
@@ -57,13 +93,15 @@ final class ConfigStore: ObservableObject {
         if secretsLoaded, secrets != savedSecrets {
             savedSecrets = secrets
             // Serial queue keeps writes in order; a Keychain dialog must not freeze the UI.
-            keychainQueue.async { SecretStore.save(secrets) }
+            let store = storeSecrets
+            keychainQueue.async { [weak self] in
+                let success = store(secrets)
+                Task { @MainActor in self?.keychainWritten(success) }
+            }
         }
         var stripped = cfg
-        // Until the Keychain was read, keep any secrets of an old config file on disk instead of losing them.
-        if secretsLoaded {
-            for key in AppConfig.secretKeys.keys { stripped.setSecret(key, "") }
-        }
+        // Secrets of an old config file stay on disk until the Keychain has them; newly typed ones never go there.
+        for key in AppConfig.secretKeys.keys { stripped.setSecret(key, secretsLoaded ? "" : fileSecrets[key] ?? "") }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? enc.encode(stripped) { try? AppPaths.writePrivate(data, to: AppPaths.configFile) }
@@ -97,14 +135,20 @@ enum SecretStore {
          kSecAttrAccount as String: account]
     }
 
-    static func load() -> [String: String] {
+    /// The stored secrets, empty if there are none yet, or nil when the Keychain could not be read (access denied,
+    /// locked). The difference matters: writing after a failed read would replace secrets that are still there.
+    static func load() -> [String: String]? {
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
-              let dict = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
-        return dict
+        switch SecItemCopyMatching(q as CFDictionary, &result) {
+        case errSecSuccess:
+            // Unreadable contents cannot be recovered, so they count as empty.
+            return (result as? Data).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        case errSecItemNotFound: return [:]
+        default: return nil
+        }
     }
 
     @discardableResult
