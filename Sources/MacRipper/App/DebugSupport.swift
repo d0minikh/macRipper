@@ -19,6 +19,7 @@ import SwiftUI
 /// - MACRIPPER_ANALOG_IMPORT=<path>[:<path>…] imports these audio files as a vinyl recording and opens it.
 /// - MACRIPPER_INSPECTOR=0|1 hides or shows the inspector panel on launch.
 /// - MACRIPPER_SETTINGS_TAB=<tab> opens Settings on that tab (general, video, audio, metadata, notifications, advanced).
+/// - MACRIPPER_UPDATE=<version> shows the sidebar note about a new version.
 /// - MACRIPPER_WINDOW_WIDTH=<points> resizes the main window on launch.
 /// - MACRIPPER_TOGGLE_SIDEBAR=<seconds> hides and shows the sidebar three times, starting after the delay.
 /// - MACRIPPER_SETTINGS_HEIGHT=<points> makes the Settings window taller, so snapshots show a whole tab.

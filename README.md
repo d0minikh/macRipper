@@ -65,6 +65,7 @@ Mac – as a real Mac app instead of a Docker container:
 - **A proper Mac interface** – sidebar, viewer and inspector like Final Cut Pro, an LCD like Logic Pro,
   Liquid Glass panels like Apple Music, menu bar extra, keyboard shortcuts.
 - **Metadata you can trust** – MusicBrainz tags and the sharpest available cover art, editable before and after the rip.
+- **Tells you about new versions** – macRipper checks GitHub daily, weekly or monthly, for stable versions or betas too, and links to the release page. You can turn this off.
 - **Tools managed for you** – MakeMKV, HandBrakeCLI, FFmpeg and Apprise can be installed and updated from inside the app.
 
 ## Features
@@ -200,6 +201,13 @@ xattr -dr com.apple.quarantine /Applications/macRipper.app
 
 To update, install the new version over the old one – your settings, job history and Keychain entries stay in place.
 
+macRipper asks GitHub once a day whether there is a new stable version. If there is, you get a notification and a note at the
+bottom of the sidebar, both with a link to the release page. Nothing is downloaded or installed automatically. You can
+also use **macRipper → Check for Updates…**.
+
+In **Settings → General → Updates** you choose how often macRipper checks (daily, weekly, monthly or off) and whether it
+announces only **Stable** versions or also pre-releases (**Beta**).
+
 ### Option B: Build with Xcode
 
 ```bash
@@ -242,6 +250,9 @@ open build/macRipper.app
 
 The script builds a release version with SwiftPM, signs it ad hoc and puts it into `build/`. Keep the bundle ID and
 version at the top of the script in sync with the Xcode project.
+
+For a pre-release, also set `PRERELEASE_VERSION` in the script and the Xcode project, e.g. `beta.1` for the tag
+`v1.1.0-beta.1`, and empty it again for the finished version. The update check needs it to tell betas apart.
 
 ### First launch
 
@@ -560,6 +571,7 @@ data in `~/Library/Application Support/macRipper-Debug` and use a separate Keych
 | Variable | Effect |
 | --- | --- |
 | `MACRIPPER_DEMO=1` | Adds sample jobs |
+| `MACRIPPER_UPDATE=<version>` | Shows the sidebar note about a new version |
 | `MACRIPPER_SELECT=tools\|history` | Opens Tools or the newest history job |
 | `MACRIPPER_INSPECTOR=0\|1` | Hides or shows the inspector on launch |
 | `MACRIPPER_SETTINGS_TAB=<tab>` | Opens Settings on a tab |

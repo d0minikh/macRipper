@@ -73,6 +73,35 @@ enum AppAppearance: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum UpdateInterval: String, Codable, CaseIterable, Identifiable {
+    case daily, weekly, monthly, off
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .daily: "Daily"
+        case .weekly: "Weekly"
+        case .monthly: "Monthly"
+        case .off: "Off"
+        }
+    }
+
+    /// Time between two checks. A little short of the full period, so a check does not slip to the next day.
+    var seconds: TimeInterval? {
+        switch self {
+        case .daily: 20 * 3600
+        case .weekly: 7 * 86_400 - 4 * 3600
+        case .monthly: 30 * 86_400 - 4 * 3600
+        case .off: nil
+        }
+    }
+}
+
+enum UpdateChannel: String, Codable, CaseIterable, Identifiable {
+    case stable, beta
+    var id: String { rawValue }
+    var label: String { self == .stable ? "Stable" : "Beta" }
+}
+
 enum VideoRipMethod: String, Codable, CaseIterable, Identifiable {
     case mkv, backup
     var id: String { rawValue }
@@ -203,6 +232,8 @@ struct AppConfig: Codable, Equatable {
     var notifyOnFinish = true                  // NOTIFY_TRANSCODE
     var notifyOnFailure = true
     var notifyLocal = true
+    var updateInterval: UpdateInterval = .daily // how often to ask GitHub for a new macRipper version
+    var updateChannel: UpdateChannel = .stable
     var templateRipStartedTitle = "macRipper: Rip started"
     var templateRipStartedBody = "{type}: {title}"
     var templateFinishedTitle = "macRipper: {title} is ready"

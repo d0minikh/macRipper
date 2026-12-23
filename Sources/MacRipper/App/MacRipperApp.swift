@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import UserNotifications
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -10,6 +11,7 @@ final class AppModel: ObservableObject {
     let toolManager: ToolManager
     let tagEditor: TagEditor
     let studio: AnalogStudio
+    let updates: UpdateChecker
     private var cancellables: Set<AnyCancellable> = []
 
     init() {
@@ -18,6 +20,7 @@ final class AppModel: ObservableObject {
         toolManager = ToolManager(configStore: configStore)
         tagEditor = TagEditor(configStore: configStore)
         studio = AnalogStudio(configStore: configStore)
+        updates = UpdateChecker(configStore: configStore)
         AppDelegate.tagEditor = tagEditor
         AppDelegate.studio = studio
         // The App body reads only the menu bar setting; re-render it just when that changes; any broader
@@ -68,8 +71,10 @@ final class AppModel: ObservableObject {
             .store(in: &cancellables)
         monitor.start()
         Notifier.requestAuthorization()
+        updates.start()
         #if DEBUG
         DebugSupport.setUp(manager, tagEditor: tagEditor)
+        if let version = ProcessInfo.processInfo.environment["MACRIPPER_UPDATE"] { updates.showForDebugging(version) }
         #endif
     }
 
@@ -87,10 +92,23 @@ final class AppModel: ObservableObject {
     }
 }
 
-/// Asks before quitting while the Tag Editor has changes that are not in the files yet.
-final class AppDelegate: NSObject, NSApplicationDelegate {
+/// Asks before quitting while the Tag Editor has changes that are not in the files yet, and opens the release page
+/// when the notification about a new version is clicked.
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     @MainActor static weak var tagEditor: TagEditor?
     @MainActor static weak var studio: AnalogStudio?
+
+    // Set this early, so a click that launches the app is delivered too.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let page = UpdateChecker.page(forNotification: response.notification.request.identifier) else { return }
+        await MainActor.run { _ = NSWorkspace.shared.open(page) }
+    }
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -143,6 +161,7 @@ struct MacRipperApp: App {
                 .environmentObject(model.toolManager)
                 .environmentObject(model.tagEditor)
                 .environmentObject(model.studio)
+                .environmentObject(model.updates)
                 // Room for sidebar, a usable viewer and the inspector. Set on the window rather than with a SwiftUI
                 // frame: while the sidebar slides in, SwiftUI re-checks a frame minimum against the split view's
                 // momentarily larger size and briefly squeezes the toolbar into its overflow menu.
@@ -150,7 +169,8 @@ struct MacRipperApp: App {
         }
         .defaultSize(width: 1320, height: 820)
         .windowToolbarStyle(.unified(showsTitle: false))
-        .commands { MacRipperCommands(manager: model.manager, monitor: model.monitor, tagEditor: model.tagEditor) }
+        .commands { MacRipperCommands(manager: model.manager, monitor: model.monitor, tagEditor: model.tagEditor,
+                                      updates: model.updates) }
 
         Settings {
             SettingsView()

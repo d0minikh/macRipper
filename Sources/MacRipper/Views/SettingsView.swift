@@ -126,6 +126,19 @@ private struct GeneralSettings: View {
                 Toggle("Eject disc after ripping", isOn: $store.config.autoEject)
                 Toggle("Eject disc on failure", isOn: $store.config.ejectOnFailure)
             }
+            Section {
+                Picker("Check for new versions", selection: $store.config.updateInterval) {
+                    ForEach(UpdateInterval.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Versions", selection: $store.config.updateChannel) {
+                    ForEach(UpdateChannel.allCases) { Text($0.label).tag($0) }
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("macRipper asks GitHub and tells you when there is a new version; nothing is downloaded or installed. Beta also announces pre-releases, which may still have problems.")
+                    .foregroundStyle(.secondary)
+            }
             Section("Folders") {
                 PathField(title: "Raw files", path: $store.config.rawPath)
                 PathField(title: "Transcode", path: $store.config.transcodePath)

@@ -11,8 +11,9 @@ fi
 
 # Keep in sync with the build settings in macRipper.xcodeproj.
 BUNDLE_ID="de.macripper.macRipper"
-MARKETING_VERSION="1.0.0"
-BUILD_NUMBER="7"
+MARKETING_VERSION="1.0.1"
+PRERELEASE_VERSION=""   # "beta.1" for the release v1.1.0-beta.1, empty for a finished version
+BUILD_NUMBER="8"
 DEPLOYMENT_TARGET="26.0"
 
 swift build -c release
@@ -27,6 +28,7 @@ sed -e "s/\$(PRODUCT_NAME)/macRipper/" \
     -e "s/\$(EXECUTABLE_NAME)/macRipper/" \
     -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$BUNDLE_ID/" \
     -e "s/\$(MARKETING_VERSION)/$MARKETING_VERSION/" \
+    -e "s/\$(PRERELEASE_VERSION)/$PRERELEASE_VERSION/" \
     -e "s/\$(CURRENT_PROJECT_VERSION)/$BUILD_NUMBER/" \
     -e "s/\$(MACOSX_DEPLOYMENT_TARGET)/$DEPLOYMENT_TARGET/" \
     Resources/Info.plist > "$APP/Contents/Info.plist"

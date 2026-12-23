@@ -5,6 +5,7 @@ struct MacRipperCommands: Commands {
     @ObservedObject var manager: JobManager
     @ObservedObject var monitor: DiscMonitor
     @ObservedObject var tagEditor: TagEditor
+    @ObservedObject var updates: UpdateChecker
     @FocusedValue(\.tagTargets) private var tagTargets
     @FocusedValue(\.tagSaveScope) private var tagSaveScope
     @FocusedValue(\.tagSingleAlbum) private var tagSingleAlbum
@@ -35,6 +36,10 @@ struct MacRipperCommands: Commands {
     private var oneAlbumTargets: [UUID]? { tagSingleAlbum == true ? tagTargets : nil }
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { Task { await updates.checkNow() } }
+                .disabled(updates.checking)
+        }
         CommandGroup(after: .sidebar) {
             Button(inspectorVisible == true ? "Hide Inspector" : "Show Inspector") { inspectorVisible?.toggle() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
@@ -121,7 +126,7 @@ struct MacRipperCommands: Commands {
         // The app has no help book; the standard item would only say that help is not available.
         CommandGroup(replacing: .help) {
             Link("macRipper Help", destination: Self.website.appendingPathComponent("blob/main/README.md"))
-            Link("Release Notes", destination: Self.website.appendingPathComponent("releases"))
+            Link("Release Notes", destination: UpdateChecker.releases)
             Divider()
             Link("Report a Problem…", destination: Self.website.appendingPathComponent("issues"))
         }

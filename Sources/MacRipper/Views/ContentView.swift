@@ -580,6 +580,9 @@ private struct LibrarySidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // The list blurs out behind the note, so its rows never run into the text.
+        .safeAreaBar(edge: .bottom, spacing: 0) { UpdateNotice() }
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
         // Songs and folders dropped onto the sidebar go to the Tag Editor, which opens if it is not shown.
         .musicDropTarget { if selection?.isTagEditor != true { selection = .tagEditor } }
         .confirmationDialog("Move “\(confirmDelete?.displayTitle ?? "")” to the Trash?",
@@ -612,6 +615,35 @@ private struct LibrarySidebar: View {
             buckets[index].1.append(job)
         }
         return buckets.filter { !$0.1.isEmpty }.map { (title: $0.0, jobs: $0.1) }
+    }
+}
+
+/// A quiet note at the bottom of the sidebar while a newer macRipper version is available.
+private struct UpdateNotice: View {
+    @EnvironmentObject var updates: UpdateChecker
+
+    var body: some View {
+        if let release = updates.available {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Update Available").font(.callout.weight(.medium)).lineLimit(1)
+                    Link("Get macRipper \(release.version.text)", destination: release.page).font(.caption)
+                }
+                Spacer(minLength: 0)
+                Button { updates.skip(release) } label: { Label("Skip This Version", systemImage: "xmark") }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Skip this version")
+            }
+            .padding(10)
+            .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(10)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Update available")
+        }
     }
 }
 
